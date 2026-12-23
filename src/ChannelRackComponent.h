@@ -37,6 +37,15 @@ public:
         }
     }
 
+    /** Updates the buttons after the pattern has been changed elsewhere. */
+    void refresh()
+    {
+        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            for (int step = 0; step < DrumPattern::numSteps; ++step)
+                buttonAt (lane, step).setToggleState (pattern.getStep (lane, step).enabled,
+                                                      juce::dontSendNotification);
+    }
+
     void resized() override
     {
         auto area = getLocalBounds();

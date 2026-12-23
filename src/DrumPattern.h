@@ -15,14 +15,19 @@ public:
     static constexpr int numLanes = 4;
     static constexpr int defaultVelocity = 100;
 
+    static constexpr int defaultStepLengthTicks = 240;   // a 1/16 note at PPQ 960
+    static constexpr double straightSwingPercent = 50.0;
+
     struct Step
     {
         bool enabled = false;
-        int velocity = defaultVelocity;   // MIDI velocity, 1..127
+        int velocity = defaultVelocity;   // 1..127; may be 0 only while disabled
+        int microOffsetTicks = 0;
     };
 
     struct Lane
     {
+        const char* id;     // stable identifier used in saved files
         const char* name;
         int midiNote;
         std::array<Step, numSteps> steps {};
@@ -31,7 +36,24 @@ public:
     const Lane& getLane (int lane) const                  { return lanes[index (lane)]; }
     const Step& getStep (int lane, int step) const        { return getLane (lane).steps[index (step)]; }
 
-    void setEnabled (int lane, int step, bool enabled)    { mutableStep (lane, step).enabled = enabled; }
+    int getStepLengthTicks() const                        { return stepLengthTicks; }
+    double getSwingPercent() const                        { return swingPercent; }
+
+    void setStepLengthTicks (int ticks)                   { stepLengthTicks = ticks; }
+    void setSwingPercent (double percent)                 { swingPercent = percent; }
+    void setMidiNote (int lane, int note)                 { lanes[index (lane)].midiNote = note; }
+
+    /** Replaces a step as it is. The caller is responsible for validating it. */
+    void setStep (int lane, int step, Step value)         { mutableStep (lane, step) = value; }
+
+    void setEnabled (int lane, int step, bool enabled)
+    {
+        auto& s = mutableStep (lane, step);
+        s.enabled = enabled;
+
+        if (enabled && s.velocity == 0)
+            s.velocity = defaultVelocity;
+    }
 
     void setVelocity (int lane, int step, int velocity)
     {
@@ -44,9 +66,12 @@ private:
 
     std::array<Lane, numLanes> lanes
     {{
-        { "Kick",       36 },
-        { "Snare",      38 },
-        { "Closed Hat", 42 },
-        { "Open Hat",   46 }
+        { "kick",       "Kick",       36 },
+        { "snare",      "Snare",      38 },
+        { "closed_hat", "Closed Hat", 42 },
+        { "open_hat",   "Open Hat",   46 }
     }};
+
+    int stepLengthTicks = defaultStepLengthTicks;
+    double swingPercent = straightSwingPercent;
 };

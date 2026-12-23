@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
+#include "PatternSerializer.h"
 
 namespace te = tracktion;
 
@@ -76,7 +77,8 @@ namespace
     class MainComponent  : public juce::Component
     {
     public:
-        MainComponent (EngineHost& host, DrumPattern& pattern)  : channelRack (pattern)
+        MainComponent (EngineHost& host, DrumPattern& patternToEdit)
+            : pattern (patternToEdit), channelRack (patternToEdit)
         {
             tempoLabel.setText ("Tempo (BPM)", juce::dontSendNotification);
             tempoLabel.setJustificationType (juce::Justification::centredRight);
@@ -88,6 +90,12 @@ namespace
 
             addAndMakeVisible (tempoLabel);
             addAndMakeVisible (tempoSlider);
+            saveButton.onClick = [this] { choosePatternFileToSave(); };
+            loadButton.onClick = [this] { choosePatternFileToLoad(); };
+
+            addAndMakeVisible (saveButton);
+            addAndMakeVisible (loadButton);
+            addAndMakeVisible (statusLabel);
             addAndMakeVisible (channelRack);
             setSize (960, 600);
         }
@@ -121,12 +129,92 @@ namespace
             tempoLabel.setBounds (tempoRow.removeFromLeft (110));
             tempoSlider.setBounds (tempoRow.removeFromLeft (160));
 
-            area.removeFromTop (12);
+            tempoRow.removeFromLeft (24);
+            saveButton.setBounds (tempoRow.removeFromLeft (120));
+            tempoRow.removeFromLeft (8);
+            loadButton.setBounds (tempoRow.removeFromLeft (120));
+
+            area.removeFromTop (4);
+            statusLabel.setBounds (area.removeFromTop (24));
+            area.removeFromTop (4);
             channelRack.setBounds (area.removeFromTop (juce::jmin (area.getHeight(), 240)));
         }
 
     private:
+        void choosePatternFileToSave()
+        {
+            openChooser ("Save Pattern",
+                         juce::FileBrowserComponent::saveMode
+                             | juce::FileBrowserComponent::canSelectFiles
+                             | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [this] (juce::File file)
+                         {
+                             if (! file.hasFileExtension ("json"))
+                             {
+                                 file = file.withFileExtension ("json");
+
+                                 // The dialog only asked about overwriting the name as typed.
+                                 if (file.exists())
+                                 {
+                                     showStatus (file.getFileName() + " already exists. Choose it to overwrite.", true);
+                                     return;
+                                 }
+                             }
+
+                             const auto result = PatternSerializer::saveToFile (pattern, file);
+                             showStatus (result.wasOk() ? "Saved " + file.getFileName()
+                                                        : "Save failed: " + result.getErrorMessage(),
+                                         result.failed());
+                         });
+        }
+
+        void choosePatternFileToLoad()
+        {
+            openChooser ("Load Pattern",
+                         juce::FileBrowserComponent::openMode
+                             | juce::FileBrowserComponent::canSelectFiles,
+                         [this] (const juce::File& file)
+                         {
+                             const auto result = PatternSerializer::loadFromFile (file, pattern);
+
+                             if (result.wasOk())
+                                 channelRack.refresh();
+
+                             showStatus (result.wasOk() ? "Loaded " + file.getFileName()
+                                                        : "Load failed: " + result.getErrorMessage(),
+                                         result.failed());
+                         });
+        }
+
+        void openChooser (const juce::String& title, int browserFlags,
+                          std::function<void (juce::File)> onFileChosen)
+        {
+            chooser = std::make_unique<juce::FileChooser> (
+                title,
+                juce::File::getSpecialLocation (juce::File::userDocumentsDirectory),
+                "*.json");
+
+            // The chooser is a member, so destroying this component cancels the callback.
+            chooser->launchAsync (browserFlags, [onFileChosen] (const juce::FileChooser& fc)
+            {
+                if (const auto file = fc.getResult(); file != juce::File())
+                    onFileChosen (file);
+            });
+        }
+
+        void showStatus (const juce::String& message, bool isError)
+        {
+            statusLabel.setColour (juce::Label::textColourId,
+                                   isError ? juce::Colour (0xffff6b6b) : juce::Colours::lightgrey);
+            statusLabel.setText (message, juce::dontSendNotification);
+        }
+
         static constexpr int headerHeight = 130;
+
+        DrumPattern& pattern;
+        juce::TextButton saveButton { "Save Pattern" }, loadButton { "Load Pattern" };
+        juce::Label statusLabel;
+        std::unique_ptr<juce::FileChooser> chooser;
 
         juce::Label tempoLabel;
         juce::Slider tempoSlider;
