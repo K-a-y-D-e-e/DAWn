@@ -6,9 +6,9 @@ The project is designed around editable musical data—MIDI, drum patterns, groo
 
 ## Current Status
 
-Milestone 1 is complete and merged into `main`.
+Milestone 1 and Milestone 2 are complete and merged into `main`.
 
-Implemented:
+Implemented in Milestone 1:
 
 - JUCE desktop application
 - Tracktion Engine integration
@@ -18,16 +18,46 @@ Implemented:
 - Windows/MSVC CMake build
 - Verified application launch and clean shutdown
 
-Current development branch:
+Implemented in Milestone 2:
+
+- 16-step Channel Rack
+- Four drum lanes
+- Step enable/disable
+- Per-step velocity
+- Swing and micro-timing
+- JSON pattern save/load
+- WAV sample loading
+- Tracktion Engine clip generation
+- Play/Stop transport
+- Looping playback
+- Duplicate clip prevention
+- Tempo-aware pattern reapplication
+
+Velocity, swing and micro-timing are applied during playback and stored in pattern files. The UI has no controls to edit them yet.
+
+### M2 Known Limitations
+
+- Samples are not yet persisted in the JSON pattern file.
+- Pattern edits require applying the pattern to the Edit.
+- Negative offsets before time zero are clamped.
+- Sample tails are not yet choked.
+- No dedicated headroom or master limiter control exists yet.
+- The UI is functional but still requires a professional DAW visual redesign.
+
+Current stable branch: `main`
+
+Next planned branch:
 
 ```text
-codex/m2-drum-sequencer
+codex/ui-foundation
 ```
+
+## Next Focus
+
+The next development phase is a professional DAW UI foundation, including reusable colors, typography, spacing, panels, transport controls, meters, and layout conventions. M3 audio features will be built on top of that foundation.
 
 ## Planned Features
 
-- FL-style 16-step Channel Rack
-- Drum sequencing and sample playback
 - Piano Roll
 - Playlist arrangement
 - Mixer and routing
@@ -138,7 +168,7 @@ cmake --build build --config Release --target AIDrivenDAW --parallel
 
 ## Milestone Roadmap
 
-### M1 — Compiling Window & Engine Shell
+### M1 — Compiling Window & Engine Shell (Completed)
 
 - JUCE application
 - Tracktion Engine initialization
@@ -147,7 +177,7 @@ cmake --build build --config Release --target AIDrivenDAW --parallel
 - Basic transport shell
 - Verified Windows build
 
-### M2 — FL-Style Drum Sequencer & Sample Playback
+### M2 — FL-Style Drum Sequencer & Sample Playback (Completed)
 
 - 16-step Channel Rack
 - Drum lanes and MIDI note mapping
@@ -157,7 +187,7 @@ cmake --build build --config Release --target AIDrivenDAW --parallel
 - Sample playback
 - Tempo and transport controls
 
-### M3 — Piano Roll, Mixer, VST3 Hosting & WAV Export
+### M3 — Piano Roll, Mixer, VST3 Hosting & WAV Export (Planned)
 
 - Editable Piano Roll
 - Playlist foundation
@@ -166,7 +196,7 @@ cmake --build build --config Release --target AIDrivenDAW --parallel
 - Master and stem rendering
 - 24-bit WAV export at 48 kHz or higher
 
-### M4 — Python AI Co-Producer
+### M4 — Python AI Co-Producer (Planned)
 
 - FastAPI service
 - Text-to-Beat generation
@@ -179,11 +209,12 @@ cmake --build build --config Release --target AIDrivenDAW --parallel
 
 `main` contains only verified milestone work.
 
-Each milestone is developed on its own branch:
+Each milestone or development phase is developed on its own branch:
 
 ```text
 main
 codex/m2-drum-sequencer
+codex/ui-foundation
 codex/m3-piano-roll-mixer-vst3
 codex/m4-ai-co-producer
 ```
