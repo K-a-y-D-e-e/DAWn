@@ -159,9 +159,24 @@ All musical positions use integer ticks. The default resolution is PPQ 960.
     {
       "id": "kick",
       "midi_note": 36,
-      "enabled": [true, false, false, false],
-      "velocities": [112, 0, 0, 0],
-      "micro_offsets_ticks": [0, 0, 0, 0]
+      "enabled": [
+        true, false, false, false,
+        true, false, false, false,
+        true, false, false, false,
+        true, false, false, false
+      ],
+      "velocities": [
+        112, 0, 0, 0,
+        108, 0, 0, 0,
+        112, 0, 0, 0,
+        108, 0, 0, 0
+      ],
+      "micro_offsets_ticks": [
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+        0, 0, 0, 0
+      ]
     }
   ]
 }
