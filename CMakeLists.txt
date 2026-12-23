@@ -36,7 +36,8 @@ juce_generate_juce_header(AIDrivenDAW)
 target_sources(AIDrivenDAW PRIVATE
     src/Main.cpp
     src/PatternSerializer.cpp
-    src/PatternPlayback.cpp)
+    src/PatternPlayback.cpp
+    src/StudioLookAndFeel.cpp)
 
 target_compile_definitions(AIDrivenDAW PRIVATE
     JUCE_PLUGINHOST_VST3=1

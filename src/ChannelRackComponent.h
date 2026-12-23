@@ -1,161 +1,269 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "DAWLookAndFeel.h"
 #include "DrumPattern.h"
+#include "TransportControls.h"
 
-/** Panel with a sample slot and a row of step buttons for each lane of a DrumPattern. */
+/** Channel strips and step pads for a DrumPattern.
+
+    Mixer controls report changes through the callbacks; the owner connects them
+    to the engine.
+*/
 class ChannelRackComponent  : public juce::Component
 {
 public:
+    static constexpr double minVolumeDb = -60.0, maxVolumeDb = 6.0;
+
     explicit ChannelRackComponent (DrumPattern& patternToEdit)  : pattern (patternToEdit)
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-        {
-            auto& label = labels[static_cast<size_t> (lane)];
-            label.setText (pattern.getLane (lane).name, juce::dontSendNotification);
-            label.setFont (DAWTheme::Fonts::body());
-            addAndMakeVisible (label);
-
-            auto& loadButton = loadButtons[static_cast<size_t> (lane)];
-            loadButton.setButtonText ("Load");
-            loadButton.setTitle ("Load sample for " + juce::String (pattern.getLane (lane).name));
-            loadButton.onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
-            addAndMakeVisible (loadButton);
-
-            auto& sampleLabel = sampleLabels[static_cast<size_t> (lane)];
-            sampleLabel.setText ("No sample", juce::dontSendNotification);
-            sampleLabel.setFont (DAWTheme::Fonts::small());
-            sampleLabel.setColour (juce::Label::textColourId, DAWTheme::Colours::textMuted);
-            sampleLabel.setMinimumHorizontalScale (1.0f);   // truncate, don't squash
-            addAndMakeVisible (sampleLabel);
-
-            for (int step = 0; step < DrumPattern::numSteps; ++step)
-            {
-                auto& button = buttonAt (lane, step);
-
-                button.setTitle (juce::String (pattern.getLane (lane).name) + " step " + juce::String (step + 1));
-                button.getProperties().set (DAWTheme::stepBeatProperty, step / 4);
-                button.setClickingTogglesState (true);
-                button.setToggleState (pattern.getStep (lane, step).enabled, juce::dontSendNotification);
-                button.onClick = [this, lane, step]
-                {
-                    pattern.setEnabled (lane, step, buttonAt (lane, step).getToggleState());
-                };
-
-                addAndMakeVisible (button);
-            }
-        }
+            setUpLane (lane);
     }
 
-    /** The height needed to show every lane. */
-    static constexpr int getPreferredHeight()
+    /** Height of the panel with rows of the given height. */
+    static constexpr int getHeightForLaneHeight (int laneHeight)
     {
-        return DAWTheme::Spacing::panelHeaderHeight
-                 + DrumPattern::numLanes * DAWTheme::Spacing::laneHeight
-                 + 2 * DAWTheme::Spacing::small;
+        return Studio::Metrics::panelHeaderHeight
+                 + DrumPattern::numLanes * laneHeight
+                 + 2 * Studio::Metrics::gap;
     }
 
-    /** Called when the user asks to load a sample for a lane. */
     std::function<void (int lane)> onLoadSample;
+    std::function<void (int lane, double volumeDb)> onVolumeChange;
+    std::function<void (int lane, double pan)> onPanChange;
+    std::function<void (int lane, bool muted)> onMuteChange;
+    std::function<void (int lane, bool soloed)> onSoloChange;
 
     void setSample (int lane, const juce::File& file)
     {
-        auto& label = sampleLabels[static_cast<size_t> (lane)];
+        auto& label = strip (lane).sampleLabel;
         label.setText (file.getFileName(), juce::dontSendNotification);
         label.setTooltip (file.getFullPathName());
-        label.setColour (juce::Label::textColourId, DAWTheme::Colours::text);
+        label.setColour (juce::Label::textColourId, Studio::Colours::text);
     }
 
-    /** Updates the buttons after the pattern has been changed elsewhere. */
+    /** Updates the pads after the pattern has been changed elsewhere. */
     void refresh()
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
             for (int step = 0; step < DrumPattern::numSteps; ++step)
-                buttonAt (lane, step).setToggleState (pattern.getStep (lane, step).enabled,
-                                                      juce::dontSendNotification);
+                padAt (lane, step).setToggleState (pattern.getStep (lane, step).enabled,
+                                                   juce::dontSendNotification);
+    }
+
+    /** Highlights the step playing in one lane, or none for -1. Repaints only on change. */
+    void setPlayheadStep (int lane, int step)
+    {
+        auto& current = playheadSteps[static_cast<size_t> (lane)];
+
+        if (current == step)
+            return;
+
+        for (const auto [index, isPlayhead] : { std::pair (current, false), std::pair (step, true) })
+        {
+            if (index >= 0)
+            {
+                auto& pad = padAt (lane, index);
+                pad.getProperties().set (Studio::Properties::playhead, isPlayhead);
+                pad.repaint();
+            }
+        }
+
+        current = step;
     }
 
     void paint (juce::Graphics& g) override
     {
-        namespace C = DAWTheme::Colours;
-        namespace S = DAWTheme::Spacing;
+        namespace C = Studio::Colours;
+        namespace M = Studio::Metrics;
 
-        g.fillAll (C::panel);
+        Studio::drawPanel (g, getLocalBounds(), "CHANNEL RACK");
 
-        auto area = getLocalBounds();
-        auto header = area.removeFromTop (S::panelHeaderHeight);
-        g.setColour (C::panelHeader);
-        g.fillRect (header);
+        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+        {
+            const auto row = rowBounds (lane);
 
-        g.setColour (C::text);
-        g.setFont (DAWTheme::Fonts::heading());
-        g.drawText ("CHANNEL RACK", header.withTrimmedLeft (S::medium), juce::Justification::centredLeft);
+            g.setColour (C::lane (lane));
+            g.fillRoundedRectangle (row.withWidth (3).reduced (0, 6).toFloat(), 1.5f);
 
-        // Beat numbers above the grid.
-        g.setColour (C::textMuted);
-        g.setFont (DAWTheme::Fonts::small());
+            g.setColour (C::divider);
+            g.fillRect (row.getX(), row.getBottom() - 1, row.getWidth(), 1);
+        }
 
-        for (int step = 0; step < DrumPattern::numSteps; step += 4)
-            g.drawText (juce::String (step / 4 + 1),
-                        buttonAt (0, step).getBounds().withY (header.getY()).withHeight (header.getHeight()),
-                        juce::Justification::centred);
+        // Divisions after steps 4, 8, 12 and 16.
+        for (int step = 3; step < DrumPattern::numSteps; step += 4)
+        {
+            const int x = padAt (0, step).getRight() + (M::padGap + M::beatGap) / 2;
+            const int top = rowBounds (0).getY();
 
-        g.setColour (C::border);
-        g.drawHorizontalLine (header.getBottom() - 1, 0.0f, static_cast<float> (getWidth()));
-
-        for (int lane = 1; lane < DrumPattern::numLanes; ++lane)
-            g.drawHorizontalLine (header.getBottom() + S::small + lane * S::laneHeight,
-                                  0.0f, static_cast<float> (getWidth()));
-
-        g.drawRect (getLocalBounds());
+            g.setColour (C::divider);
+            g.fillRect (x, top, 1, DrumPattern::numLanes * rowBounds (0).getHeight());
+            g.setColour (C::bevel);
+            g.fillRect (x + 1, top, 1, DrumPattern::numLanes * rowBounds (0).getHeight());
+        }
     }
 
     void resized() override
     {
-        namespace S = DAWTheme::Spacing;
-
-        auto area = getLocalBounds();
-        area.removeFromTop (S::panelHeaderHeight + S::small);
-        area.reduce (S::medium, 0);
+        namespace M = Studio::Metrics;
 
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
         {
-            auto row = area.removeFromTop (S::laneHeight);
-            const auto index = static_cast<size_t> (lane);
+            auto row = rowBounds (lane);
+            auto& s = strip (lane);
 
-            labels[index].setBounds (row.removeFromLeft (84));
-            loadButtons[index].setBounds (row.removeFromLeft (44).withSizeKeepingCentre (44, 22));
-            row.removeFromLeft (S::small);
-            sampleLabels[index].setBounds (row.removeFromLeft (110));
-            row.removeFromLeft (S::medium);
+            row.removeFromLeft (M::padding + M::gap);   // accent strip
+            s.name.setBounds (row.removeFromLeft (72));
 
-            // Steps fill the width, with a wider gap between beats.
-            constexpr int beatGap = 6, stepGap = 3;
-            const int stepWidth = juce::jmin (48, (row.getWidth() - 3 * beatGap) / DrumPattern::numSteps);
+            const auto toggle = [&row] { return row.removeFromLeft (M::toggleSize)
+                                                   .withSizeKeepingCentre (M::toggleSize, M::toggleSize); };
+            s.mute.setBounds (toggle());
+            row.removeFromLeft (2);
+            s.solo.setBounds (toggle());
+            row.removeFromLeft (M::padding);
+
+            s.load->setBounds (row.removeFromLeft (26).withSizeKeepingCentre (26, 24));
+            s.sampleLabel.setBounds (row.removeFromLeft (juce::jlimit (90, 160, getWidth() / 9)));
+            row.removeFromLeft (M::gap);
+
+            s.volume.setBounds (row.removeFromLeft (M::knobSize)
+                                   .withSizeKeepingCentre (M::knobSize, M::knobSize));
+            row.removeFromLeft (M::gap);
+            s.pan.setBounds (row.removeFromLeft (M::knobSize)
+                                .withSizeKeepingCentre (M::knobSize, M::knobSize));
+            row.removeFromLeft (M::sectionGap);
+            row.removeFromRight (M::padding);
+
+            // Pads share the remaining width, with a wider gap between beats.
+            const int padsWidth = row.getWidth() - 3 * M::beatGap;
+            const int left = row.getX();
 
             for (int step = 0; step < DrumPattern::numSteps; ++step)
             {
-                if (step > 0 && step % 4 == 0)
-                    row.removeFromLeft (beatGap);
+                const int x0 = left + step * padsWidth / DrumPattern::numSteps + (step / 4) * M::beatGap;
+                const int x1 = left + (step + 1) * padsWidth / DrumPattern::numSteps + (step / 4) * M::beatGap;
 
-                buttonAt (lane, step).setBounds (row.removeFromLeft (stepWidth)
-                                                    .withTrimmedRight (stepGap)
-                                                    .reduced (0, S::small));
+                padAt (lane, step).setBounds (juce::Rectangle<int> (x0, row.getY(), x1 - x0 - M::padGap, row.getHeight())
+                                                  .withSizeKeepingCentre (x1 - x0 - M::padGap,
+                                                                          juce::jmin (M::padMaxHeight, row.getHeight() - 10)));
             }
         }
     }
 
 private:
-    juce::TextButton& buttonAt (int lane, int step)
+    struct Strip
     {
-        return buttons[static_cast<size_t> (lane * DrumPattern::numSteps + step)];
+        juce::Label name, sampleLabel;
+        juce::TextButton mute { "M" }, solo { "S" };
+        std::unique_ptr<IconButton> load;
+        juce::Slider volume, pan;
+    };
+
+    void setUpLane (int lane)
+    {
+        auto& s = strips[static_cast<size_t> (lane)];
+        const juce::String laneName (pattern.getLane (lane).name);
+
+        s.name.setText (laneName, juce::dontSendNotification);
+        s.name.setFont (Studio::Fonts::heading());
+        addAndMakeVisible (s.name);
+
+        setUpToggle (s.mute, "Mute " + laneName, Studio::Colours::mute);
+        s.mute.onClick = [this, lane] { if (onMuteChange) onMuteChange (lane, strip (lane).mute.getToggleState()); };
+        setUpToggle (s.solo, "Solo " + laneName, Studio::Colours::solo);
+        s.solo.onClick = [this, lane] { if (onSoloChange) onSoloChange (lane, strip (lane).solo.getToggleState()); };
+
+        s.load = std::make_unique<IconButton> ("Load sample for " + laneName, Studio::Icon::folder);
+        s.load->onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
+        addAndMakeVisible (*s.load);
+
+        s.sampleLabel.setText ("No sample", juce::dontSendNotification);
+        s.sampleLabel.setFont (Studio::Fonts::small());
+        s.sampleLabel.setColour (juce::Label::textColourId, Studio::Colours::textMuted);
+        addAndMakeVisible (s.sampleLabel);
+
+        setUpKnob (s.volume, "Volume " + laneName, minVolumeDb, maxVolumeDb, 0.1,
+                   [] (double db) { return juce::String (db, 1) + " dB"; });
+        s.volume.setSkewFactorFromMidPoint (-12.0);
+        s.volume.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).volume);
+                                                if (onVolumeChange) onVolumeChange (lane, strip (lane).volume.getValue()); };
+
+        setUpKnob (s.pan, "Pan " + laneName, -1.0, 1.0, 0.01,
+                   [] (double pan)
+                   {
+                       const int percent = juce::roundToInt (std::abs (pan) * 100.0);
+                       return percent == 0 ? juce::String ("Centre")
+                                           : juce::String (percent) + (pan < 0 ? "% left" : "% right");
+                   });
+        s.pan.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).pan);
+                                             if (onPanChange) onPanChange (lane, strip (lane).pan.getValue()); };
+
+        for (int step = 0; step < DrumPattern::numSteps; ++step)
+        {
+            auto& pad = padAt (lane, step);
+
+            pad.setTitle (laneName + " step " + juce::String (step + 1));
+            pad.getProperties().set (Studio::Properties::stepBeat, step / 4);
+            pad.setClickingTogglesState (true);
+            pad.setToggleState (pattern.getStep (lane, step).enabled, juce::dontSendNotification);
+            pad.onClick = [this, lane, step]
+            {
+                pattern.setEnabled (lane, step, padAt (lane, step).getToggleState());
+            };
+
+            addAndMakeVisible (pad);
+        }
+    }
+
+    void setUpToggle (juce::TextButton& button, const juce::String& name, juce::Colour onColour)
+    {
+        button.setTitle (name);
+        button.setTooltip (name);
+        button.setClickingTogglesState (true);
+        button.getProperties().set (Studio::Properties::onColour, static_cast<juce::int64> (onColour.getARGB()));
+        addAndMakeVisible (button);
+    }
+
+    void setUpKnob (juce::Slider& knob, const juce::String& name, double minimum, double maximum,
+                    double interval, std::function<juce::String (double)> toText)
+    {
+        knob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+        knob.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+        knob.setRange (minimum, maximum, interval);
+        knob.textFromValueFunction = std::move (toText);
+        knob.setValue (0.0, juce::dontSendNotification);
+        knob.setDoubleClickReturnValue (true, 0.0);
+        knob.setTitle (name);
+        knob.setPopupDisplayEnabled (true, false, nullptr);   // shows the value while dragging
+        updateKnobTooltip (knob);
+        addAndMakeVisible (knob);
+    }
+
+    static void updateKnobTooltip (juce::Slider& knob)
+    {
+        knob.setTooltip (knob.getTitle() + ": " + knob.getTextFromValue (knob.getValue()));
+    }
+
+    juce::Rectangle<int> rowBounds (int lane) const
+    {
+        namespace M = Studio::Metrics;
+
+        const auto body = getLocalBounds().withTrimmedTop (M::panelHeaderHeight + M::gap).withTrimmedBottom (M::gap);
+        const int height = juce::jlimit (M::laneMinHeight, M::laneMaxHeight, body.getHeight() / DrumPattern::numLanes);
+        return { 0, body.getY() + lane * height, getWidth(), height };
+    }
+
+    Strip& strip (int lane)    { return strips[static_cast<size_t> (lane)]; }
+
+    juce::TextButton& padAt (int lane, int step)
+    {
+        return pads[static_cast<size_t> (lane * DrumPattern::numSteps + step)];
     }
 
     DrumPattern& pattern;
-    std::array<juce::Label, DrumPattern::numLanes> labels, sampleLabels;
-    std::array<juce::TextButton, DrumPattern::numLanes> loadButtons;
-    std::array<juce::TextButton, DrumPattern::numLanes * DrumPattern::numSteps> buttons;
+    std::array<Strip, DrumPattern::numLanes> strips;
+    std::array<juce::TextButton, DrumPattern::numLanes * DrumPattern::numSteps> pads;
+    std::array<int, DrumPattern::numLanes> playheadSteps { -1, -1, -1, -1 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelRackComponent)
 };

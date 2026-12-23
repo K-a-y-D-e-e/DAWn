@@ -30,7 +30,72 @@ namespace
     }
 }
 
-PatternPlayback::PatternPlayback (te::Edit& e)  : edit (e) {}
+PatternPlayback::PatternPlayback (te::Edit& e)  : edit (e)
+{
+    // The tracks exist from the start so the mixer controls work before apply().
+    edit.ensureNumberOfAudioTracks (DrumPattern::numLanes);
+
+    for (auto* track : te::getAudioTracks (edit))
+        if (track->getVolumePlugin() == nullptr)
+            track->pluginList.addDefaultTrackPlugins (false);
+}
+
+te::AudioTrack* PatternPlayback::getTrack (int lane) const
+{
+    return te::getAudioTracks (edit)[lane];   // null if out of range
+}
+
+void PatternPlayback::setLaneVolumeDb (int lane, float decibels)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (auto* track = getTrack (lane))
+        if (auto* volume = track->getVolumePlugin())
+            volume->setVolumeDb (decibels);
+}
+
+void PatternPlayback::setLanePan (int lane, float pan)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (auto* track = getTrack (lane))
+        if (auto* volume = track->getVolumePlugin())
+            volume->setPan (pan);
+}
+
+void PatternPlayback::setLaneMuted (int lane, bool muted)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (auto* track = getTrack (lane))
+        track->setMute (muted);
+}
+
+void PatternPlayback::setLaneSoloed (int lane, bool soloed)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (auto* track = getTrack (lane))
+        track->setSolo (soloed);
+}
+
+int PatternPlayback::getPlayingStep (const DrumPattern& current, int lane) const
+{
+    const auto& pattern = applied ? *applied : current;
+    const int patternTicks = DrumPattern::numSteps * pattern.getStepLengthTicks();
+
+    const auto beats = edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats();
+    // Wrapped, because the transport only loops once a pattern has been applied.
+    const int tick = static_cast<int> (beats * ticksPerQuarterNote) % patternTicks;
+
+    int playing = -1;
+
+    for (int step = 0; step < DrumPattern::numSteps; ++step)
+        if (getStepTick (pattern, lane, step) <= tick)
+            playing = step;
+
+    return playing;
+}
 
 juce::Result PatternPlayback::setSample (int lane, const juce::File& file)
 {
@@ -72,6 +137,7 @@ PatternPlayback::ApplyResult PatternPlayback::apply (const DrumPattern& pattern)
 
     // Cleared first, so that disabled steps and emptied patterns stop sounding.
     removeGeneratedClips();
+    applied = pattern;
 
     const auto loopEnd = tickToTime (edit, DrumPattern::numSteps * pattern.getStepLengthTicks());
     auto& transport = edit.getTransport();
