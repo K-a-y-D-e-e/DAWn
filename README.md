@@ -1,44 +1,226 @@
-??? AI-Driven DAW (Work in Progress)
+# AI Driven DAW
 
-A custom, FL Studio-inspired Digital Audio Workstation (DAW) built in C++ (Tracktion Engine & JUCE) paired with an AI Beat Co-Producer (Python / FastAPI). Designed for commercial song production-combining manual step-sequencing, piano-roll editing, and VST3 plugin hosting with generative AI beat-making and reference-track groove extraction.
+A commercial-grade, FL Studio-inspired Digital Audio Workstation built for beat production, arrangement, mixing, and AI-assisted music creation.
 
-??? System Architecture
+The project is designed around editable musical data—MIDI, drum patterns, grooves, and synth/plugin triggers—so generated material remains controllable and suitable for commercial production.
 
-Show Code
-Download diagram SVG
+## Current Status
 
-Key Engineering Highlights
+Milestone 1 is complete and merged into `main`.
 
- Real-Time Audio Safety: Built on Tracktion Engine and JUCE, isolating deterministic C++ audio callbacks from background AI inference.
- 100% Copyright-Clean AI Workflow: Rather than generating raw audio artifacts, the AI generates editable, humanized MIDI patterns (velocity curves, micro-timing swing, 808 pitch glides) routed through licensed VST3 instruments and royalty-free samples.
- Multi-Agent AI Development Workflow: Architected using a dual-agent pipeline-leveraging high-level LLM reasoning for DSP/music-theory specifications (SPEC.md) and local terminal execution (Claude Code) for incremental C++ and Python implementation.
+Implemented:
 
-??? Development Roadmap
+- JUCE desktop application
+- Tracktion Engine integration
+- Dark application window
+- In-memory Tracktion Engine `Edit`
+- Basic transport shell
+- Windows/MSVC CMake build
+- Verified application launch and clean shutdown
 
- [x] Milestone 0: Repository setup, Tracktion Engine & JUCE submodule integration, and agent architecture (AGENTS.md / CLAUDE.md).
- [ ] Milestone 1: CMake/MSVC build pipeline and dark-themed JUCE host window connected to tracktion::Engine.
- [ ] Milestone 2: FL-style 16-step Channel Rack sequencer, sample loader, and transport controls.
- [ ] Milestone 3: Interactive Piano Roll, multi-track Mixer, third-party VST3 hosting, and 24-bit WAV/stem export.
- [ ] Milestone 4: Python FastAPI AI Co-Producer (Text-to-Beat MIDI generation & reference audio groove/chord extraction).
+Current development branch:
 
-??? Local Build Setup (Windows)
+```text
+codex/m2-drum-sequencer
+```
 
+## Planned Features
 
-Prerequisites
+- FL-style 16-step Channel Rack
+- Drum sequencing and sample playback
+- Piano Roll
+- Playlist arrangement
+- Mixer and routing
+- VST3 instrument and effect hosting
+- 24-bit WAV and stem export
+- Local Python AI Beat Co-Producer
+- Text-to-Beat generation
+- Reference-track groove, chord, BPM, and key extraction
 
- Windows 10/11 with Visual Studio 2022 ("Desktop development with C++")
- CMake (3.22+)
- Python 3.11 (for the ai_backend/ service)
+## Architecture
 
-Clone & Build
+### C++ Application
 
-bash
-git clone --recursive https://github.com/YOUR_USERNAME/ai-driven-daw.git
-cd ai-driven-daw
-cmake -B build -G "Visual Studio 17 2022"
-cmake --build build --config Release
-Use code with caution.
+Located in `src/`.
 
-?? License
+Responsibilities:
 
-This project incorporates Tracktion Engine and JUCE (GPLv3). All musical compositions, MIDI arrangements, and audio stems rendered using this software remain 100% the intellectual property of their creator.
+- JUCE desktop UI
+- Tracktion Engine integration
+- Audio playback and scheduling
+- MIDI editing and playback
+- Sample playback
+- Mixer and routing
+- VST3 hosting
+- WAV and stem rendering
+- Local communication with the Python backend
+
+### Python AI Backend
+
+Located in `ai_backend/`.
+
+Planned responsibilities:
+
+- FastAPI service
+- Text-to-Beat orchestration
+- Reference-track analysis
+- BPM and beat-grid detection
+- Key and chord extraction
+- Groove and velocity analysis
+- Optional Demucs stem separation
+- Optional Basic Pitch/librosa MIDI extraction
+
+The AI backend generates structured musical data. It does not generate or distribute copyrighted audio.
+
+### Tracktion Engine
+
+Tracktion Engine is included as a Git submodule:
+
+```text
+modules/tracktion_engine
+```
+
+The submodule must never be modified directly.
+
+## Real-Time Audio Rules
+
+The real-time audio thread must remain deterministic and non-blocking.
+
+Do not perform the following inside an audio callback:
+
+- Heap allocation
+- Container resizing
+- Mutex locking
+- File I/O
+- Network requests
+- AI inference
+- Blocking operations
+
+Use preallocated memory, atomics, lock-free FIFOs, and message-thread operations where appropriate.
+
+## Build Requirements
+
+- Windows
+- Visual Studio with MSVC
+- CMake
+- Python 3.11
+- Git
+- JUCE through Tracktion Engine
+- Tracktion Engine submodule initialized
+
+## Build
+
+From the repository root:
+
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release --parallel
+```
+
+To build the application target explicitly:
+
+```powershell
+cmake --build build --config Release --target AIDrivenDAW --parallel
+```
+
+The executable is generated under a configuration-specific artefacts directory, typically:
+
+```text
+build\AIDrivenDAW_artefacts\Release\AIDrivenDAW.exe
+```
+
+If CMake requires an explicit Visual Studio generator, use the generator installed on the machine:
+
+```powershell
+cmake -S . -B build -G "<installed Visual Studio generator>" -A x64
+cmake --build build --config Release --target AIDrivenDAW --parallel
+```
+
+## Milestone Roadmap
+
+### M1 — Compiling Window & Engine Shell
+
+- JUCE application
+- Tracktion Engine initialization
+- Dark main window
+- In-memory Edit
+- Basic transport shell
+- Verified Windows build
+
+### M2 — FL-Style Drum Sequencer & Sample Playback
+
+- 16-step Channel Rack
+- Drum lanes and MIDI note mapping
+- Velocity and micro-timing
+- Swing control
+- JSON pattern import/export
+- Sample playback
+- Tempo and transport controls
+
+### M3 — Piano Roll, Mixer, VST3 Hosting & WAV Export
+
+- Editable Piano Roll
+- Playlist foundation
+- Mixer channels and meters
+- VST3 instrument/effect hosting
+- Master and stem rendering
+- 24-bit WAV export at 48 kHz or higher
+
+### M4 — Python AI Co-Producer
+
+- FastAPI service
+- Text-to-Beat generation
+- Reference-track analysis
+- Chord, key, BPM, and groove extraction
+- Humanized MIDI generation
+- C++ import and audition workflow
+
+## Branching Strategy
+
+`main` contains only verified milestone work.
+
+Each milestone is developed on its own branch:
+
+```text
+main
+codex/m2-drum-sequencer
+codex/m3-piano-roll-mixer-vst3
+codex/m4-ai-co-producer
+```
+
+Milestone branches are pushed to GitHub during development and merged into `main` only after:
+
+- The project builds successfully
+- Runtime behavior is verified
+- The relevant milestone acceptance criteria are satisfied
+- The Tracktion Engine submodule remains clean
+- The branch has been reviewed
+
+## Project Rules
+
+- Never modify files inside `modules/tracktion_engine`.
+- Keep C++ audio/UI responsibilities separate from Python AI responsibilities.
+- Keep AI inference and audio analysis inside `ai_backend/`.
+- Preserve deterministic audio timing.
+- Use versioned JSON for C++/Python communication.
+- Work in small, compilable milestones.
+- Commit after every verified milestone slice.
+- Do not merge incomplete milestone work into `main`.
+
+## Musical Data and Copyright
+
+The AI Co-Producer is designed to generate editable musical instructions:
+
+- MIDI notes
+- Drum patterns
+- Velocities
+- Micro-timing offsets
+- Swing and groove values
+- Pitch-bend events
+- Synth and sample trigger data
+
+The system is not designed to generate raw copyrighted audio. Final ownership and publishing rights depend on the project’s source material, plugins, samples, and applicable licenses.
+
+## License
+
+See [`LICENSE`](LICENSE) for the repository license and third-party licensing information.
