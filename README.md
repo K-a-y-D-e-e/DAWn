@@ -56,6 +56,10 @@ codex/ui-foundation
 
 The next development phase is a professional DAW UI foundation, including reusable colors, typography, spacing, panels, transport controls, meters, and layout conventions. M3 audio features will be built on top of that foundation.
 
+In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`), a transport header with a draggable BPM display, per-channel mute, solo, volume and pan, a playhead step highlight, and a resizable Channel Rack over a placeholder dock.
+
+Mixer settings are not yet saved with the pattern.
+
 ## Planned Features
 
 - Piano Roll

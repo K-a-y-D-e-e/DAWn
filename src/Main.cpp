@@ -1,5 +1,8 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
+#include "DockPlaceholder.h"
+#include "StudioLookAndFeel.h"
+#include "TransportControls.h"
 #include "PatternSerializer.h"
 #include "PatternPlayback.h"
 
@@ -8,9 +11,6 @@ namespace te = tracktion;
 namespace
 {
     constexpr auto appName = "AI Driven DAW";
-
-    const juce::Colour backgroundColour { 0xff1b1d21 };
-    const juce::Colour accentColour     { 0xffff8c1a };
 
     //==============================================================================
     /** Owns the Tracktion objects. Use from the message thread only.
@@ -81,7 +81,8 @@ namespace
     };
 
     //==============================================================================
-    class MainComponent  : public juce::Component
+    class MainComponent  : public juce::Component,
+                           private juce::Timer
     {
     public:
         MainComponent (EngineHost& host, DrumPattern& patternToEdit)
@@ -91,91 +92,164 @@ namespace
                 playback = std::make_unique<PatternPlayback> (*edit);
 
             channelRack.onLoadSample = [this] (int lane) { chooseSample (lane); };
+            channelRack.onVolumeChange = [this] (int lane, double db) { if (playback) playback->setLaneVolumeDb (lane, (float) db); };
+            channelRack.onPanChange = [this] (int lane, double pan) { if (playback) playback->setLanePan (lane, (float) pan); };
+            channelRack.onMuteChange = [this] (int lane, bool on) { if (playback) playback->setLaneMuted (lane, on); };
+            channelRack.onSoloChange = [this] (int lane, bool on) { if (playback) playback->setLaneSoloed (lane, on); };
+
             applyButton.onClick = [this] { applyPattern(); };
             playButton.onClick = [this] { engineHost.startTransport(); };
             stopButton.onClick = [this] { engineHost.stopTransport(); };
 
-            addAndMakeVisible (applyButton);
-            addAndMakeVisible (playButton);
-            addAndMakeVisible (stopButton);
+            titleLabel.setText ("AI DRIVEN DAW", juce::dontSendNotification);
+            titleLabel.setFont (Studio::Fonts::title());
+            projectLabel.setText ("Untitled project", juce::dontSendNotification);
+            projectLabel.setFont (Studio::Fonts::small());
+            projectLabel.setColour (juce::Label::textColourId, Studio::Colours::textMuted);
 
-            tempoLabel.setText ("Tempo (BPM)", juce::dontSendNotification);
-            tempoLabel.setJustificationType (juce::Justification::centredRight);
-
-            tempoSlider.setSliderStyle (juce::Slider::IncDecButtons);
-            tempoSlider.setRange (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, 1.0);
-            tempoSlider.setValue (host.getTempoBpm(), juce::dontSendNotification);
-            tempoSlider.onValueChange = [this]
+            tempo.setRange (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, 1.0);
+            tempo.setValue (host.getTempoBpm(), juce::dontSendNotification);
+            tempo.onValueChange = [this]
             {
-                engineHost.setTempoBpm (tempoSlider.getValue());
+                engineHost.setTempoBpm (tempo.getValue());
 
                 // Clips are placed in seconds, so they have to follow the new tempo.
-                if (hasApplied)
-                    applyPattern();
+                // The timer does it, which limits the rate while dragging.
+                tempoChanged = hasApplied;
             };
 
-            addAndMakeVisible (tempoLabel);
-            addAndMakeVisible (tempoSlider);
+            nudgeDown.setTitle ("Decrease tempo");
+            nudgeDown.setTooltip ("Decrease tempo by 1 BPM");
+            nudgeDown.onClick = [this] { tempo.setValue (tempo.getValue() - 1.0); };
+            nudgeUp.setTitle ("Increase tempo");
+            nudgeUp.setTooltip ("Increase tempo by 1 BPM");
+            nudgeUp.onClick = [this] { tempo.setValue (tempo.getValue() + 1.0); };
+
+            engineBadge.setReady (playback != nullptr);
+            statusLabel.setFont (Studio::Fonts::body());
+
+            for (auto* child : std::initializer_list<juce::Component*> {
+                     &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
+                     &engineBadge, &channelRack, &splitter, &dock, &statusLabel,
+                     &applyButton, &saveButton, &loadButton })   // last: they sit on the rack header
+                addAndMakeVisible (child);
+
+            splitter.setTitle ("Resize Channel Rack and dock");
+
+            showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
+
+            // Workspace: Channel Rack, splitter, dock.
+            namespace M = Studio::Metrics;
+            workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
+                                        ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
+                                        ChannelRackComponent::getHeightForLaneHeight (52));
+            workspace.setItemLayout (1, M::splitterHeight, M::splitterHeight, M::splitterHeight);
+            workspace.setItemLayout (2, 110, -1.0, -1.0);
+
             saveButton.onClick = [this] { choosePatternFileToSave(); };
             loadButton.onClick = [this] { choosePatternFileToLoad(); };
 
-            addAndMakeVisible (saveButton);
-            addAndMakeVisible (loadButton);
-            addAndMakeVisible (statusLabel);
-            addAndMakeVisible (channelRack);
-            setSize (960, 600);
+            setSize (1200, 660);
+            startTimerHz (30);   // reflects the transport in the UI; schedules no audio
         }
 
         void paint (juce::Graphics& g) override
         {
-            g.fillAll (backgroundColour);
+            namespace C = Studio::Colours;
+            namespace M = Studio::Metrics;
 
-            auto area = getLocalBounds().removeFromTop (headerHeight).withTrimmedTop (16);
+            g.fillAll (C::canvas);
 
-            g.setColour (juce::Colours::white);
-            g.setFont (juce::FontOptions (32.0f, juce::Font::bold));
-            g.drawText (appName, area.removeFromTop (44), juce::Justification::centred);
+            auto area = getLocalBounds();
+            auto header = area.removeFromTop (M::headerHeight);
+            auto status = area.removeFromBottom (M::statusHeight);
 
-            g.setColour (juce::Colours::lightgrey);
-            g.setFont (juce::FontOptions (17.0f));
-            g.drawText (juce::String::fromUTF8 ("Milestone 1 \xe2\x80\x94 Engine Shell"),
-                        area.removeFromTop (26), juce::Justification::centred);
+            g.setColour (C::panel);
+            g.fillRect (header);
+            g.fillRect (status);
+            g.setColour (C::bevel);
+            g.fillRect (header.withHeight (1));
+            g.setColour (C::divider);
+            g.fillRect (header.removeFromBottom (2));
+            g.fillRect (status.removeFromTop (1));
 
-            g.setColour (accentColour);
-            g.drawText ("Tracktion Engine ready",
-                        area.removeFromTop (26), juce::Justification::centred);
+            for (const int x : separators)
+                g.fillRect (x, header.getY() + M::padding, 1, header.getHeight() - 2 * M::padding);
         }
 
         void resized() override
         {
-            auto area = getLocalBounds().reduced (16);
-            area.removeFromTop (headerHeight - 16);
+            namespace M = Studio::Metrics;
 
-            auto tempoRow = area.removeFromTop (32);
-            tempoLabel.setBounds (tempoRow.removeFromLeft (110));
-            tempoSlider.setBounds (tempoRow.removeFromLeft (160));
+            auto area = getLocalBounds();
 
-            tempoRow.removeFromLeft (24);
-            saveButton.setBounds (tempoRow.removeFromLeft (120));
-            tempoRow.removeFromLeft (8);
-            loadButton.setBounds (tempoRow.removeFromLeft (120));
+            // Transport header: identity | play, stop | tempo ... engine badge.
+            auto header = area.removeFromTop (M::headerHeight).reduced (M::sectionGap, M::padding);
+            auto identity = header.removeFromLeft (150);
+            titleLabel.setBounds (identity.removeFromTop (20));
+            projectLabel.setBounds (identity);
 
-            area.removeFromTop (8);
-            auto transportRow = area.removeFromTop (32);
-            transportRow.removeFromLeft (110);
-            applyButton.setBounds (transportRow.removeFromLeft (200));
-            transportRow.removeFromLeft (8);
-            playButton.setBounds (transportRow.removeFromLeft (80));
-            transportRow.removeFromLeft (8);
-            stopButton.setBounds (transportRow.removeFromLeft (80));
+            auto nextSection = [&header] (int& separator)
+            {
+                separator = header.getX() + M::sectionGap;
+                header.removeFromLeft (2 * M::sectionGap);
+            };
 
-            area.removeFromTop (4);
-            statusLabel.setBounds (area.removeFromTop (24));
-            area.removeFromTop (4);
-            channelRack.setBounds (area.removeFromTop (juce::jmin (area.getHeight(), 240)));
+            const auto centred = [&header] (int width, int height = M::controlHeight)
+            {
+                return header.removeFromLeft (width).withSizeKeepingCentre (width, height);
+            };
+
+            nextSection (separators[0]);
+            playButton.setBounds (centred (M::iconButtonWidth));
+            header.removeFromLeft (2);
+            stopButton.setBounds (centred (M::iconButtonWidth));
+
+            nextSection (separators[1]);
+            nudgeDown.setBounds (centred (24));
+            header.removeFromLeft (M::gap);
+            tempo.setBounds (centred (112, 36));
+            header.removeFromLeft (M::gap);
+            nudgeUp.setBounds (centred (24));
+
+            engineBadge.setBounds (header.removeFromRight (132).withSizeKeepingCentre (132, 24));
+
+            statusLabel.setBounds (area.removeFromBottom (M::statusHeight).reduced (M::padding, 0));
+
+            juce::Component* items[] { &channelRack, &splitter, &dock };
+            workspace.layOutComponents (items, 3, area.getX(), area.getY(), area.getWidth(), area.getHeight(),
+                                        true, true);
+
+            // Pattern actions live in the Channel Rack header.
+            auto actions = channelRack.getBounds().removeFromTop (M::panelHeaderHeight).reduced (M::gap, 3);
+            saveButton.setBounds (actions.removeFromRight (96));
+            actions.removeFromRight (M::gap);
+            loadButton.setBounds (actions.removeFromRight (96));
+            actions.removeFromRight (M::sectionGap);
+            applyButton.setBounds (actions.removeFromRight (150));
         }
 
     private:
+        void timerCallback() override
+        {
+            auto* edit = engineHost.getEdit();
+
+            if (edit == nullptr || playback == nullptr)
+                return;
+
+            if (tempoChanged)
+            {
+                tempoChanged = false;
+                applyPattern();
+            }
+
+            const bool isPlaying = edit->getTransport().isPlaying();
+            playButton.setToggleState (isPlaying, juce::dontSendNotification);
+
+            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+                channelRack.setPlayheadStep (lane, isPlaying ? playback->getPlayingStep (pattern, lane) : -1);
+        }
+
         void chooseSample (int lane)
         {
             openChooser ("Load " + juce::String (pattern.getLane (lane).name) + " Sample",
@@ -281,24 +355,30 @@ namespace
         void showStatus (const juce::String& message, bool isError)
         {
             statusLabel.setColour (juce::Label::textColourId,
-                                   isError ? juce::Colour (0xffff6b6b) : juce::Colours::lightgrey);
+                                   isError ? Studio::Colours::error : Studio::Colours::textMuted);
             statusLabel.setText (message, juce::dontSendNotification);
         }
-
-        static constexpr int headerHeight = 130;
 
         EngineHost& engineHost;
         DrumPattern& pattern;
         std::unique_ptr<PatternPlayback> playback;
-        bool hasApplied = false;
-        juce::TextButton applyButton { "Apply Pattern to Edit" }, playButton { "Play" }, stopButton { "Stop" };
+        bool hasApplied = false, tempoChanged = false;
+        juce::TextButton applyButton { "Apply Pattern to Edit" };
         juce::TextButton saveButton { "Save Pattern" }, loadButton { "Load Pattern" };
+        juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
+        IconButton playButton { "Play", Studio::Icon::play }, stopButton { "Stop", Studio::Icon::stop };
+        BpmReadout tempo;
+        EngineStatusBadge engineBadge;
         juce::Label statusLabel;
         std::unique_ptr<juce::FileChooser> chooser;
 
-        juce::Label tempoLabel;
-        juce::Slider tempoSlider;
+        std::array<int, 2> separators {};
+        juce::TooltipWindow tooltips { this };
+        juce::Label titleLabel, projectLabel;
         ChannelRackComponent channelRack;
+        juce::StretchableLayoutManager workspace;
+        juce::StretchableLayoutResizerBar splitter { &workspace, 1, false };
+        DockPlaceholder dock;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
     };
@@ -308,11 +388,11 @@ namespace
     {
     public:
         MainWindow (EngineHost& host, DrumPattern& pattern)
-            : DocumentWindow (appName, backgroundColour, DocumentWindow::allButtons)
+            : DocumentWindow (appName, Studio::Colours::canvas, DocumentWindow::allButtons)
         {
             setContentOwned (new MainComponent (host, pattern), true);
             setResizable (true, false);
-            setResizeLimits (900, 520, 10000, 10000);
+            setResizeLimits (960, 500, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }
@@ -336,6 +416,7 @@ public:
 
     void initialise (const juce::String&) override
     {
+        juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         engineHost = std::make_unique<EngineHost>();
         mainWindow = std::make_unique<MainWindow> (*engineHost, drumPattern);
     }
@@ -345,9 +426,11 @@ public:
         // UI first: later milestones will have components referring to the engine.
         mainWindow.reset();
         engineHost.reset();
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
     }
 
 private:
+    StudioLookAndFeel lookAndFeel;   // declared first, so it outlives the components
     DrumPattern drumPattern;
     std::unique_ptr<EngineHost> engineHost;
     std::unique_ptr<MainWindow> mainWindow;
