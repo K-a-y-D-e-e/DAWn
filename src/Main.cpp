@@ -1,4 +1,5 @@
 #include <JuceHeader.h>
+#include "ChannelRackComponent.h"
 
 namespace te = tracktion;
 
@@ -50,6 +51,20 @@ namespace
                 edit->getTransport().stop (false, false);
         }
 
+        double getTempoBpm() const
+        {
+            JUCE_ASSERT_MESSAGE_THREAD
+            return edit != nullptr ? edit->tempoSequence.getTempo (0)->getBpm() : 120.0;
+        }
+
+        void setTempoBpm (double bpm)
+        {
+            JUCE_ASSERT_MESSAGE_THREAD
+
+            if (edit != nullptr)
+                edit->tempoSequence.getTempo (0)->setBpm (bpm);
+        }
+
     private:
         te::Engine engine { appName };
         std::unique_ptr<te::Edit> edit;
@@ -61,8 +76,19 @@ namespace
     class MainComponent  : public juce::Component
     {
     public:
-        MainComponent()
+        MainComponent (EngineHost& host, DrumPattern& pattern)  : channelRack (pattern)
         {
+            tempoLabel.setText ("Tempo (BPM)", juce::dontSendNotification);
+            tempoLabel.setJustificationType (juce::Justification::centredRight);
+
+            tempoSlider.setSliderStyle (juce::Slider::IncDecButtons);
+            tempoSlider.setRange (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, 1.0);
+            tempoSlider.setValue (host.getTempoBpm(), juce::dontSendNotification);
+            tempoSlider.onValueChange = [this, &host] { host.setTempoBpm (tempoSlider.getValue()); };
+
+            addAndMakeVisible (tempoLabel);
+            addAndMakeVisible (tempoSlider);
+            addAndMakeVisible (channelRack);
             setSize (960, 600);
         }
 
@@ -70,23 +96,42 @@ namespace
         {
             g.fillAll (backgroundColour);
 
-            auto area = getLocalBounds().withSizeKeepingCentre (getWidth(), 130);
+            auto area = getLocalBounds().removeFromTop (headerHeight).withTrimmedTop (16);
 
             g.setColour (juce::Colours::white);
-            g.setFont (juce::FontOptions (40.0f, juce::Font::bold));
-            g.drawText (appName, area.removeFromTop (60), juce::Justification::centred);
+            g.setFont (juce::FontOptions (32.0f, juce::Font::bold));
+            g.drawText (appName, area.removeFromTop (44), juce::Justification::centred);
 
             g.setColour (juce::Colours::lightgrey);
-            g.setFont (juce::FontOptions (20.0f));
+            g.setFont (juce::FontOptions (17.0f));
             g.drawText (juce::String::fromUTF8 ("Milestone 1 \xe2\x80\x94 Engine Shell"),
-                        area.removeFromTop (35), juce::Justification::centred);
+                        area.removeFromTop (26), juce::Justification::centred);
 
             g.setColour (accentColour);
             g.drawText ("Tracktion Engine ready",
-                        area.removeFromTop (35), juce::Justification::centred);
+                        area.removeFromTop (26), juce::Justification::centred);
+        }
+
+        void resized() override
+        {
+            auto area = getLocalBounds().reduced (16);
+            area.removeFromTop (headerHeight - 16);
+
+            auto tempoRow = area.removeFromTop (32);
+            tempoLabel.setBounds (tempoRow.removeFromLeft (110));
+            tempoSlider.setBounds (tempoRow.removeFromLeft (160));
+
+            area.removeFromTop (12);
+            channelRack.setBounds (area.removeFromTop (juce::jmin (area.getHeight(), 240)));
         }
 
     private:
+        static constexpr int headerHeight = 130;
+
+        juce::Label tempoLabel;
+        juce::Slider tempoSlider;
+        ChannelRackComponent channelRack;
+
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
     };
 
@@ -94,12 +139,12 @@ namespace
     class MainWindow  : public juce::DocumentWindow
     {
     public:
-        MainWindow()
+        MainWindow (EngineHost& host, DrumPattern& pattern)
             : DocumentWindow (appName, backgroundColour, DocumentWindow::allButtons)
         {
-            setContentOwned (new MainComponent(), true);
+            setContentOwned (new MainComponent (host, pattern), true);
             setResizable (true, false);
-            setResizeLimits (480, 320, 10000, 10000);
+            setResizeLimits (720, 480, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }
@@ -124,7 +169,7 @@ public:
     void initialise (const juce::String&) override
     {
         engineHost = std::make_unique<EngineHost>();
-        mainWindow = std::make_unique<MainWindow>();
+        mainWindow = std::make_unique<MainWindow> (*engineHost, drumPattern);
     }
 
     void shutdown() override
@@ -135,6 +180,7 @@ public:
     }
 
 private:
+    DrumPattern drumPattern;
     std::unique_ptr<EngineHost> engineHost;
     std::unique_ptr<MainWindow> mainWindow;
 };
