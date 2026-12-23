@@ -16,6 +16,18 @@ public:
             label.setColour (juce::Label::textColourId, juce::Colours::white);
             addAndMakeVisible (label);
 
+            auto& loadButton = loadButtons[static_cast<size_t> (lane)];
+            loadButton.setButtonText ("Load");
+            loadButton.setTitle ("Load sample for " + juce::String (pattern.getLane (lane).name));
+            loadButton.onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
+            addAndMakeVisible (loadButton);
+
+            auto& sampleLabel = sampleLabels[static_cast<size_t> (lane)];
+            sampleLabel.setText ("(no sample)", juce::dontSendNotification);
+            sampleLabel.setColour (juce::Label::textColourId, juce::Colours::grey);
+            sampleLabel.setMinimumHorizontalScale (1.0f);   // truncate, don't squash
+            addAndMakeVisible (sampleLabel);
+
             for (int step = 0; step < DrumPattern::numSteps; ++step)
             {
                 auto& button = buttonAt (lane, step);
@@ -37,6 +49,17 @@ public:
         }
     }
 
+    /** Called when the user asks to load a sample for a lane. */
+    std::function<void (int lane)> onLoadSample;
+
+    void setSample (int lane, const juce::File& file)
+    {
+        auto& label = sampleLabels[static_cast<size_t> (lane)];
+        label.setText (file.getFileName(), juce::dontSendNotification);
+        label.setTooltip (file.getFullPathName());
+        label.setColour (juce::Label::textColourId, juce::Colours::lightgrey);
+    }
+
     /** Updates the buttons after the pattern has been changed elsewhere. */
     void refresh()
     {
@@ -54,11 +77,13 @@ public:
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
         {
             auto row = area.removeFromTop (rowHeight);
-            labels[static_cast<size_t> (lane)].setBounds (row.removeFromLeft (110));
+            labels[static_cast<size_t> (lane)].setBounds (row.removeFromLeft (90));
+            loadButtons[static_cast<size_t> (lane)].setBounds (row.removeFromLeft (56).reduced (2, 14));
+            sampleLabels[static_cast<size_t> (lane)].setBounds (row.removeFromLeft (130));
             const int stepWidth = row.getWidth() / DrumPattern::numSteps;
 
             for (int step = 0; step < DrumPattern::numSteps; ++step)
-                buttonAt (lane, step).setBounds (row.removeFromLeft (stepWidth).reduced (3, 8));
+                buttonAt (lane, step).setBounds (row.removeFromLeft (stepWidth).reduced (2, 8));
         }
     }
 
@@ -69,7 +94,8 @@ private:
     }
 
     DrumPattern& pattern;
-    std::array<juce::Label, DrumPattern::numLanes> labels;
+    std::array<juce::Label, DrumPattern::numLanes> labels, sampleLabels;
+    std::array<juce::TextButton, DrumPattern::numLanes> loadButtons;
     std::array<juce::TextButton, DrumPattern::numLanes * DrumPattern::numSteps> buttons;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelRackComponent)
