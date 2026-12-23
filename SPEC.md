@@ -1,0 +1,258 @@
+# AI Driven DAW — Product Specification
+
+## 1. Vision
+
+A commercial-grade, FL Studio-inspired DAW for beat production and song arrangement.
+
+Core capabilities:
+
+- Channel Rack / 16-step drum sequencer
+- Piano Roll and editable MIDI
+- Playlist arrangement
+- Mixer and routing
+- VST3 instrument/effect hosting
+- 24-bit/48 kHz or higher WAV and stem export
+- Local Python AI Beat Co-Producer
+- AI-generated editable MIDI, patterns, grooves, and trigger events only
+- No generated copyrighted audio
+
+## 2. Architecture
+
+### C++ Audio Application
+
+Location: `src/`
+
+Responsibilities:
+
+- JUCE application and dark desktop UI
+- Tracktion Engine edit, transport, playback, and rendering
+- Real-time audio processing
+- MIDI event scheduling and playback
+- Sample playback
+- Mixer, routing, metering, and VST3 hosting
+- WAV and stem export
+- Local JSON/HTTP communication with `ai_backend`
+
+Real-time callback rules:
+
+- No heap allocation or container resizing
+- No mutexes or blocking locks
+- No file I/O
+- No network calls
+- No AI inference
+- Use preallocated data, atomics, lock-free FIFOs, and message-thread Edit operations
+
+### Python AI Backend
+
+Location: `ai_backend/`
+
+Technology:
+
+- Python 3.11
+- FastAPI
+- Pydantic models
+- Local analysis and inference services
+
+Responsibilities:
+
+- Text-to-Beat orchestration
+- Reference-track analysis
+- BPM and beat-grid detection
+- Key and chord extraction
+- Groove and velocity analysis
+- Optional Demucs stem separation
+- Optional Basic Pitch or librosa MIDI extraction
+
+The backend returns structured musical data, never rendered copyrighted audio.
+
+### Engine Boundary
+
+C++ owns:
+
+- Playback
+- Scheduling
+- Editing
+- Rendering
+- Plugin hosting
+- User interface
+
+Python owns:
+
+- AI inference
+- Audio analysis
+- Musical interpretation
+- Pattern generation
+
+Communication uses versioned JSON over localhost HTTP.
+
+## 3. JSON MIDI and Pattern Schema
+
+All musical positions use integer ticks. The default resolution is PPQ 960.
+
+```json
+{
+  "schema": "ai-daw.pattern",
+  "version": 1,
+  "name": "basic_groove",
+  "tempo_bpm": 140.0,
+  "time_signature": {
+    "numerator": 4,
+    "denominator": 4
+  },
+  "ppq": 960,
+  "length_ticks": 3840,
+  "key": {
+    "root": "C",
+    "mode": "minor"
+  },
+  "tracks": [
+    {
+      "id": "drums",
+      "name": "Drums",
+      "channel": 10,
+      "events": [
+        {
+          "type": "note",
+          "start_tick": 0,
+          "duration_ticks": 120,
+          "note": 36,
+          "velocity": 112,
+          "micro_offset_ticks": 0
+        }
+      ]
+    },
+    {
+      "id": "bass",
+      "name": "Bass",
+      "channel": 1,
+      "events": [
+        {
+          "type": "note",
+          "start_tick": 0,
+          "duration_ticks": 720,
+          "note": 36,
+          "velocity": 96,
+          "micro_offset_ticks": -8,
+          "pitch_bend": [
+            {
+              "offset_ticks": 480,
+              "value": 4096
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+## 4. Step Pattern Schema
+
+```json
+{
+  "schema": "ai-daw.step-pattern",
+  "version": 1,
+  "steps": 16,
+  "step_length_ticks": 240,
+  "swing_percent": 54.0,
+  "lanes": [
+    {
+      "id": "kick",
+      "midi_note": 36,
+      "enabled": [true, false, false, false],
+      "velocities": [112, 0, 0, 0],
+      "micro_offsets_ticks": [0, 0, 0, 0]
+    }
+  ]
+}
+```
+
+## 5. Milestone Roadmap
+
+### M1 — Compiling Window & Engine Shell
+
+Deliverables:
+
+- Root CMake project
+- JUCE application target
+- Tracktion Engine integration
+- Main window with dark theme
+- Basic Tracktion Engine initialization
+- Minimal Edit and transport shell
+- Clean Windows build using MSVC
+- No submodule modifications
+
+Exit criteria:
+
+- Application compiles with zero errors
+- Window launches successfully
+- Engine shell initializes safely
+- No unintended repository changes exist
+
+### M2 — FL-Style 16-Step Drum Sequencer & Sample Playback
+
+Deliverables:
+
+- 16-step Channel Rack
+- Drum lanes and MIDI note mapping
+- Per-step enable, velocity, and micro-timing
+- Swing control
+- JSON pattern import/export
+- Sample playback through Tracktion Engine
+- Basic transport and tempo controls
+
+Exit criteria:
+
+- User can program and play a drum pattern
+- Pattern timing follows the transport accurately
+- Patterns can be saved and reloaded
+- No real-time thread violations occur
+
+### M3 — Piano Roll, Mixer, VST3 Hosting & 24-bit WAV Export
+
+Deliverables:
+
+- Editable piano roll
+- MIDI note drawing, deletion, velocity, and timing editing
+- Playlist arrangement foundation
+- Mixer channels, gain, pan, mute, solo, and meters
+- VST3 instrument/effect hosting
+- Master and stem rendering
+- 24-bit WAV export at 48 kHz or higher
+
+Exit criteria:
+
+- MIDI remains editable after arrangement
+- VST3 plugins load safely
+- Master and stems render as valid 24-bit WAV files
+- Export timing and tempo match the project
+
+### M4 — Python AI Co-Producer
+
+Deliverables:
+
+- FastAPI service in `ai_backend`
+- Versioned JSON API
+- Text-to-Beat generation
+- Reference-track BPM, key, chord, and groove extraction
+- Optional Demucs stem separation
+- Optional Basic Pitch/librosa analysis
+- C++ import and preview workflow
+- Humanized MIDI generation with velocities, swing, micro-timing, and pitch glides
+
+Exit criteria:
+
+- Text prompts produce editable pattern/MIDI JSON
+- Reference analysis produces structured musical metadata
+- C++ imports and auditions generated material
+- AI never runs inside the real-time audio callback
+- Generated project data remains editable
+
+## 6. Engineering Rules
+
+- Never modify anything inside `modules/tracktion_engine`.
+- Keep C++ and Python responsibilities strictly separated.
+- Every milestone must compile and be tested before the next begins.
+- Use small, reviewable changes and commit after each working milestone.
+- Prefer deterministic timing and explicit sample-rate/PPQ conversions.
+- Validate all external input as versioned JSON.

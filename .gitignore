@@ -1,0 +1,9 @@
+build/ 
+.vs/ 
+assets/ 
+exports/ 
+*.wav 
+*.mp3 
+.env 
+__pycache__/ 
+venv/ 
