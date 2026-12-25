@@ -248,7 +248,7 @@ namespace
         void timerCallback() override
         {
             if (exporter.isRunning())
-                showStatus ("Exporting: " + juce::String (juce::roundToInt (exporter.getProgress() * 100.0f)) + "%", false);
+                exportButton.setButtonText ("Cancel (" + juce::String (juce::roundToInt (exporter.getProgress() * 100.0f)) + "%)");
 
             auto* edit = engineHost.getEdit();
 
@@ -487,7 +487,7 @@ namespace
             if (result.failed())
                 showStatus ("Export failed: " + result.getErrorMessage(), true);
             else
-                exportButton.setButtonText ("Cancel Export");
+                showStatus ("Exporting " + file.getFileName(), false);
         }
 
         void exportFinished (const BeatExporter::Outcome& outcome)
