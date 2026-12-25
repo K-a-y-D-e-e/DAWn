@@ -100,7 +100,7 @@ Responsibilities:
 
 Located in `ai_backend/`.
 
-A local FastAPI service. It turns a text prompt into an editable beat, either offline or with Claude. See [ai_backend/README.md](ai_backend/README.md).
+A local FastAPI service. It turns a text prompt into an editable beat, offline and for free. See [ai_backend/README.md](ai_backend/README.md).
 
 Planned responsibilities:
 

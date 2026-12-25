@@ -279,7 +279,7 @@ which web pages cannot send, so that a page in a browser cannot use the service.
 ```
 
 - `prompt` has 1-2000 characters.
-- `engine` is `builtin`, which works offline, or `claude`, which sends the prompt to Anthropic.
+- `engine` is `builtin`, which works offline.
 - `seed` may be left out. The built-in engine gives the same beat for the same prompt and seed.
 
 ```json

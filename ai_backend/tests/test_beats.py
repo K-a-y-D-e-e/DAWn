@@ -120,7 +120,7 @@ def test_values_out_of_range_are_repaired():
     plan = make_plan(name="  \n ", bars=0, kick="X?x" + "x" * 30, bass=notes)
     plan.tempo_bpm, plan.swing_percent = 9999, -4
     plan.arrangement = [Section(pattern=7, repeats=1), Section(pattern=0, repeats=9999)]
-    beat = render_beat(plan, "claude", 0)
+    beat = render_beat(plan, "builtin", 0)
 
     pattern = beat.patterns[0]
     assert (beat.tempo_bpm, pattern.drums.swing_percent) == (300, 50)
@@ -145,4 +145,4 @@ def test_bass_swings_with_the_drums():
 
 def test_an_empty_beat_is_an_error():
     with pytest.raises(BackendError):
-        render_beat(make_plan(kick=""), "claude", 0)
+        render_beat(make_plan(kick=""), "builtin", 0)
