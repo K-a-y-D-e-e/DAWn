@@ -39,6 +39,7 @@ target_sources(AIDrivenDAW PRIVATE
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
     src/BassPlugin.cpp
+    src/PianoPlugin.cpp
     src/GeneratedBeat.cpp
     src/CoProducerClient.cpp
     src/CoProducerPanel.cpp
@@ -93,6 +94,7 @@ target_sources(AIDrivenDAWTests PRIVATE
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
     src/BassPlugin.cpp
+    src/PianoPlugin.cpp
     src/GeneratedBeat.cpp
     src/CoProducerClient.cpp
     src/CoProducerPanel.cpp
@@ -160,6 +162,14 @@ foreach(plugin Effect Synth)
     string(TOUPPER ${plugin} plugin_upper)
     target_compile_definitions(AIDrivenDAWTests PRIVATE
         TEST_${plugin_upper}_PLUGIN="$<GENEX_EVAL:$<TARGET_PROPERTY:AIDrivenDAWTest${plugin}_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
+endforeach()
+
+# The built-in instruments load their sounds from a folder next to the program.
+foreach(target AIDrivenDAW AIDrivenDAWTests)
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/instruments" "$<TARGET_FILE_DIR:${target}>/instruments"
+        VERBATIM)
 endforeach()
 
 enable_testing()

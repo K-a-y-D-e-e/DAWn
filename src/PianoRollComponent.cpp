@@ -66,9 +66,18 @@ public:
 
         owner.paintTimeLines (g, notesArea);
 
-        for (size_t i = 0; i < owner.getMelody().notes.size(); ++i)
+        // The notes of the other channels, to fit these to them.
+        g.setColour (C::textMuted.withAlpha (0.3f));
+
+        for (int other = BeatProject::melodyChannel; other < BeatProject::numChannels; ++other)
+            if (other != owner.channel)
+                for (const auto& n : owner.pattern->getNotes (other))
+                    if (n.startTick < owner.getLoopTicks())
+                        g.fillRoundedRectangle (getBounds (n).reduced (0.5f), 2.0f);
+
+        for (size_t i = 0; i < owner.getNotes().size(); ++i)
         {
-            const auto& n = owner.getMelody().notes[i];
+            const auto& n = owner.getNotes()[i];
 
             if (n.startTick >= owner.getLoopTicks())
                 continue;
@@ -89,7 +98,7 @@ public:
             }
         }
 
-        for (const auto& n : owner.getMelody().notes)
+        for (const auto& n : owner.getNotes())
             if (n.glideSemitones != 0 && n.startTick < owner.getLoopTicks())
                 paintGlide (g, n);
 
@@ -110,7 +119,7 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        auto& notes = owner.getMelody().notes;
+        auto& notes = owner.getNotes();
         const int index = findNote (e.getPosition());
 
         if (e.x < keyboardWidth)
@@ -228,13 +237,13 @@ private:
 
     MelodyNote* getSelected()
     {
-        return owner.selected >= 0 ? &owner.getMelody().notes[static_cast<size_t> (owner.selected)] : nullptr;
+        return owner.selected >= 0 ? &owner.getNotes()[static_cast<size_t> (owner.selected)] : nullptr;
     }
 
     /** The topmost note at a position, or -1. */
     int findNote (juce::Point<int> position) const
     {
-        const auto& notes = owner.getMelody().notes;
+        const auto& notes = owner.getNotes();
 
         if (position.x >= keyboardWidth)
             for (int i = static_cast<int> (notes.size()); --i >= 0;)
@@ -248,7 +257,7 @@ private:
     bool isOnResizeHandle (int index, int x) const
     {
         // Short notes keep most of their width for moving.
-        const auto bounds = getBounds (owner.getMelody().notes[static_cast<size_t> (index)]);
+        const auto bounds = getBounds (owner.getNotes()[static_cast<size_t> (index)]);
         return static_cast<float> (x) > bounds.getRight() - juce::jmin (static_cast<float> (resizeHandleWidth), bounds.getWidth() / 3.0f);
     }
 
@@ -297,7 +306,7 @@ private:
         if (index < 0)
             return;
 
-        owner.getMelody().notes.erase (owner.getMelody().notes.begin() + index);
+        owner.getNotes().erase (owner.getNotes().begin() + index);
         owner.select (-1);
         owner.changed();
     }
@@ -348,7 +357,7 @@ public:
 
         const auto draw = [&] (size_t i)
         {
-            const auto& n = owner.getMelody().notes[i];
+            const auto& n = owner.getNotes()[i];
 
             if (n.startTick >= owner.getLoopTicks())
                 return;
@@ -358,7 +367,7 @@ public:
             g.fillRect (owner.tickToX (n.startTick), static_cast<float> (getHeight()) - height, 4.0f, height);
         };
 
-        for (size_t i = 0; i < owner.getMelody().notes.size(); ++i)
+        for (size_t i = 0; i < owner.getNotes().size(); ++i)
             draw (i);
 
         if (owner.selected >= 0)
@@ -374,7 +383,7 @@ public:
         float nearest = 10.0f;
         dragTick = -1;
 
-        for (const auto& n : owner.getMelody().notes)
+        for (const auto& n : owner.getNotes())
         {
             const float distance = std::abs (owner.tickToX (n.startTick) + 2.0f - e.position.x);
 
@@ -385,7 +394,7 @@ public:
             }
         }
 
-        if (owner.selected >= 0 && owner.getMelody().notes[static_cast<size_t> (owner.selected)].startTick != dragTick)
+        if (owner.selected >= 0 && owner.getNotes()[static_cast<size_t> (owner.selected)].startTick != dragTick)
             owner.select (-1);
 
         mouseDrag (e);
@@ -398,10 +407,10 @@ public:
 
         const int velocity = juce::jlimit (1, 127, juce::roundToInt (127.0f * (1.0f - e.position.y / static_cast<float> (getHeight()))));
 
-        for (size_t i = 0; i < owner.getMelody().notes.size(); ++i)
+        for (size_t i = 0; i < owner.getNotes().size(); ++i)
             if (owner.selected >= 0 ? static_cast<int> (i) == owner.selected
-                                    : owner.getMelody().notes[i].startTick == dragTick)
-                owner.getMelody().notes[i].velocity = velocity;
+                                    : owner.getNotes()[i].startTick == dragTick)
+                owner.getNotes()[i].velocity = velocity;
 
         owner.changed();
     }
@@ -428,6 +437,21 @@ PianoRollComponent::PianoRollComponent (BeatPattern& patternToEdit)
     setUpLabel (snapLabel, "Snap");
     setUpLabel (lengthLabel, "Length");
 
+    for (size_t i = 0; i < channelButtons.size(); ++i)
+    {
+        auto& button = channelButtons[i];
+        const int buttonChannel = BeatProject::melodyChannel + static_cast<int> (i);
+        const auto name = BeatProject::getChannelName (buttonChannel);
+        button.setButtonText (name);
+        button.setTitle ("Edit " + name);
+        button.setTooltip ("Edit the notes of " + name + ". Those of the other channel stay visible in grey.");
+        button.setClickingTogglesState (true);
+        button.setRadioGroupId (1);
+        button.setToggleState (buttonChannel == channel, juce::dontSendNotification);
+        button.onClick = [this, &button, buttonChannel] { if (button.getToggleState()) setChannel (buttonChannel); };
+        addAndMakeVisible (button);
+    }
+
     glide.addItem ("None", glideIdOffset);
     glide.addSeparator();
 
@@ -442,7 +466,7 @@ PianoRollComponent::PianoRollComponent (BeatPattern& patternToEdit)
         if (selected < 0)
             return;
 
-        getMelody().notes[static_cast<size_t> (selected)].setGlide (glide.getSelectedId() - glideIdOffset);
+        getNotes()[static_cast<size_t> (selected)].setGlide (glide.getSelectedId() - glideIdOffset);
         changed();
     };
     addAndMakeVisible (glide);
@@ -467,7 +491,7 @@ PianoRollComponent::PianoRollComponent (BeatPattern& patternToEdit)
     length.setTooltip ("How long the beat runs before it loops. The drum pattern repeats every bar.");
     length.onChange = [this]
     {
-        getMelody().bars = length.getSelectedId();
+        pattern->melody.bars = length.getSelectedId();
         select (-1);
         changed();
     };
@@ -490,7 +514,7 @@ void PianoRollComponent::setPattern (BeatPattern& patternToEdit)
     updateGlideBox();
 
     // A file may have a length that is not offered here.
-    const int bars = getMelody().bars;
+    const int bars = pattern->melody.bars;
     length.setSelectedId (bars, juce::dontSendNotification);
 
     if (length.getSelectedId() != bars)
@@ -500,9 +524,32 @@ void PianoRollComponent::setPattern (BeatPattern& patternToEdit)
     repaintNotes();
 }
 
+void PianoRollComponent::setChannel (int newChannel)
+{
+    if (channel == newChannel)
+        return;
+
+    channel = newChannel;
+    channelButtons[static_cast<size_t> (channel - BeatProject::melodyChannel)].setToggleState (true, juce::dontSendNotification);
+    glide.setVisible (channel == BeatProject::melodyChannel);    // a piano cannot slide
+    glideLabel.setVisible (glide.isVisible());
+    select (-1);
+    showUsualRange();
+    scrollToNotes();
+
+    if (onChannelChange != nullptr)
+        onChannelChange();
+}
+
+void PianoRollComponent::showUsualRange()
+{
+    const int middle = channel == BeatProject::pianoChannel ? 62 : 40;
+    viewport.setViewPosition (0, Grid::noteToY (middle) - viewport.getHeight() / 2);
+}
+
 void PianoRollComponent::scrollToNotes()
 {
-    const auto& notes = getMelody().notes;
+    const auto& notes = getNotes();
 
     if (notes.empty())
         return;
@@ -569,7 +616,7 @@ void PianoRollComponent::select (int noteIndex)
 
 void PianoRollComponent::updateGlideBox()
 {
-    const auto semitones = selected >= 0 ? getMelody().notes[static_cast<size_t> (selected)].glideSemitones : 0;
+    const auto semitones = selected >= 0 ? getNotes()[static_cast<size_t> (selected)].glideSemitones : 0;
     glide.setSelectedId (glideIdOffset + semitones, juce::dontSendNotification);
     glide.setEnabled (selected >= 0);
 }
@@ -590,12 +637,12 @@ void PianoRollComponent::repaintNotes()
 
 void PianoRollComponent::paint (juce::Graphics& g)
 {
-    Studio::drawPanel (g, getLocalBounds(), "PIANO ROLL: 808 BASS");
+    Studio::drawPanel (g, getLocalBounds(), "PIANO ROLL");
 
     g.setColour (C::textMuted);
     g.setFont (Studio::Fonts::small());
     g.drawText ("Click to add a note, drag to move it, drag its end to resize, right-click to delete",
-                getLocalBounds().removeFromTop (M::panelHeaderHeight).withTrimmedLeft (170).withRight (glideLabel.getX()),
+                getLocalBounds().removeFromTop (M::panelHeaderHeight).withLeft (channelButtons.back().getRight() + M::padding).withRight (glideLabel.getX()),
                 juce::Justification::centredLeft, true);
 }
 
@@ -611,16 +658,23 @@ void PianoRollComponent::resized()
     glide.setBounds (header.removeFromRight (76));
     glideLabel.setBounds (header.removeFromRight (44));
 
+    header.removeFromLeft (90);
+
+    for (auto& button : channelButtons)
+    {
+        button.setBounds (header.removeFromLeft (76));
+        header.removeFromLeft (2);
+    }
+
     velocityLane->setBounds (area.removeFromBottom (velocityHeight).withTrimmedRight (viewport.getScrollBarThickness()));
 
     const bool isFirstLayout = viewport.getHeight() == 0;
     viewport.setBounds (area);
     grid->setSize (area.getWidth() - viewport.getScrollBarThickness(), numKeys * rowHeight);
 
-    // Start around the bass notes.
     if (isFirstLayout)
     {
-        viewport.setViewPosition (0, Grid::noteToY (40) - area.getHeight() / 2);
+        showUsualRange();
         scrollToNotes();
     }
 }

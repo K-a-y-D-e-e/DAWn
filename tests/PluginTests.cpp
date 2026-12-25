@@ -1,6 +1,7 @@
 #include "TestHelpers.h"
 #include "BeatExporter.h"
 #include "BassPlugin.h"
+#include "PianoPlugin.h"
 #include "PluginRack.h"
 
 class PluginTests  : public juce::UnitTest
@@ -109,8 +110,8 @@ public:
             melody.melody.notes = { { 0, 3840, 36, 100 } };
             playback.update (Sequence::fromPattern (melody));
 
-            expectOk (rack.setInstrument (synth));
-            setGain (*rack.getInstrument(), 0.3f);
+            expectOk (rack.setInstrument (BeatProject::melodyChannel, synth));
+            setGain (*rack.getInstrument (BeatProject::melodyChannel), 0.3f);
             device.play (0.2);
             edit->getTransport().setPosition ({});
             edit->getTransport().play (false);
@@ -118,9 +119,22 @@ public:
 
             auto& list = tracktion::getAudioTracks (*edit)[BeatProject::melodyChannel]->pluginList;
             const int withPlugin = list.size();
-            rack.removeInstrument();
+            rack.removeInstrument (BeatProject::melodyChannel);
             expectEquals (list.size(), withPlugin);
             expect (list.findFirstPluginOfType<BassPlugin>() != nullptr);
+
+            // The piano channel has an instrument of its own, and its grand piano waits until it is needed.
+            auto& pianoList = tracktion::getAudioTracks (*edit)[BeatProject::pianoChannel]->pluginList;
+            expectOk (rack.setInstrument (BeatProject::pianoChannel, synth));
+            expect (! rack.getInstrument (BeatProject::melodyChannel).has_value());
+            expect (list.findFirstPluginOfType<BassPlugin>() != nullptr);
+            melody.piano = { { 0, 3840, 60, 100 } };
+            playback.update (Sequence::fromPattern (melody));
+            expect (pianoList.findFirstPluginOfType<PianoPlugin>() == nullptr);
+            rack.removeInstrument (BeatProject::pianoChannel);
+            expect (pianoList.findFirstPluginOfType<PianoPlugin>() == nullptr);
+            expect (! playback.update (Sequence::fromPattern (melody)).isError);
+            expect (pianoList.findFirstPluginOfType<PianoPlugin>() != nullptr);
             edit->getTransport().stop (false, false);
         }
 
@@ -131,9 +145,9 @@ public:
             PluginRack rack (*edit, playback);
             expectOk (rack.addEffect (0, effect));
             expectOk (rack.addEffect (PluginRack::masterChannel, effect));
-            expectOk (rack.setInstrument (synth));
+            expectOk (rack.setInstrument (BeatProject::melodyChannel, synth));
             setGain (rack.getEffects (0)[0], 0.8f);
-            setGain (*rack.getInstrument(), 0.4f);
+            setGain (*rack.getInstrument (BeatProject::melodyChannel), 0.4f);
 
             BeatProject project;
             project.masterVolumeDb = 0.0;

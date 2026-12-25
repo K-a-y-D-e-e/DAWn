@@ -107,8 +107,14 @@ namespace
                 pluginPanel->onError = [this] (const juce::String& message) { showStatus (message, true); };
                 pluginPanel->onInstrumentChange = [this]
                 {
-                    const auto& instrument = plugins->getInstrument();
-                    channelRack.setMelodyPlugin (instrument && instrument->plugin != nullptr ? instrument->saved.description.name : juce::String());
+                    for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+                    {
+                        const auto& instrument = plugins->getInstrument (channel);
+                        channelRack.setInstrumentPlugin (channel, instrument && instrument->plugin != nullptr ? instrument->saved.description.name
+                                                                                                             : juce::String());
+                    }
+
+                    playbackIsStale = true;    // the grand piano may be needed now
                 };
                 pluginPanel->onManagePlugins = [this] (bool shouldScan) { showPluginManager (engineHost.getEngine(), pluginManagerWindow, shouldScan); };
                 mixer.addAndMakeVisible (*pluginPanel);
@@ -131,8 +137,10 @@ namespace
             stepEditor.getStepColumn = [this] (int step) { return channelRack.getStepColumn (step); };
             stepEditor.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
             pianoRoll.onChange = [this] { channelRack.refresh(); playlist.refresh(); playbackIsStale = true; };
-            pianoRoll.onAudition = [this] (int note, int velocity) { if (playback) playback->audition (note, velocity); };
+            pianoRoll.onAudition = [this] (int note, int velocity) { if (playback) playback->audition (pianoRoll.getChannel(), note, velocity); };
             pianoRoll.onAuditionEnd = [this] { if (playback) playback->stopAudition(); };
+            pianoRoll.onChannelChange = [this] { if (playback) playback->prepareInstrument (pianoRoll.getChannel()); };
+            channelRack.onNotesClicked = [this] (int channel) { pianoRoll.setChannel (channel); showView (View::pianoRoll); };
             channelRack.onPatternChange = [this] { playlist.refresh(); playbackIsStale = true; };
 
             playlist.onChange = [this]
@@ -1011,7 +1019,7 @@ namespace
         {
             setContentOwned (new MainComponent (host), true);
             setResizable (true, false);
-            setResizeLimits (960, 640, 10000, 10000);
+            setResizeLimits (960, 680, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

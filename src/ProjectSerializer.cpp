@@ -80,11 +80,6 @@ namespace
         return juce::Result::ok();
     }
 
-    juce::String getChannelId (int channel)
-    {
-        return channel == BeatProject::melodyChannel ? BeatProject::melodyChannelId : DrumPattern().getLane (channel).id;
-    }
-
     bool readInt (const juce::var& value, int minimum, int maximum, int& result)
     {
         double number = 0.0;
@@ -154,11 +149,11 @@ namespace
         return true;
     }
 
-    juce::var melodyToVar (const Melody& melody)
+    juce::var notesToVar (const std::vector<MelodyNote>& notes)
     {
         juce::Array<juce::var> events;
 
-        for (const auto& note : melody.notes)
+        for (const auto& note : notes)
         {
             auto* object = new juce::DynamicObject();
             object->setProperty ("type", "note");
@@ -173,24 +168,15 @@ namespace
             events.add (juce::var (object));
         }
 
-        auto* root = new juce::DynamicObject();
-        root->setProperty ("bars", melody.bars);
-        root->setProperty ("events", events);
-        return juce::var (root);
+        return events;
     }
 
-    juce::Result readMelody (const juce::var& source, Melody& melody)
+    juce::Result readNotes (const juce::var& source, const juce::String& name, std::vector<MelodyNote>& notes)
     {
-        if (source.isVoid())
-            return juce::Result::ok();   // saved before there was a piano roll
-
-        if (! readInt (source["bars"], 1, Melody::maxBars, melody.bars))
-            return fail ("melody bars must be 1-8.");
-
         const auto* events = source["events"].getArray();
 
         if (events == nullptr)
-            return fail ("The melody has no events.");
+            return fail ("The " + name + " has no events.");
 
         for (const auto& event : *events)
         {
@@ -202,12 +188,23 @@ namespace
                  || ! readInt (event["note"], 0, 127, note.note)
                  || ! readInt (event["velocity"], 1, 127, note.velocity)
                  || ! readGlide (event["pitch_bend"], note))
-                return fail ("The melody has an invalid note.");
+                return fail ("The " + name + " has an invalid note.");
 
-            melody.notes.push_back (note);
+            notes.push_back (note);
         }
 
         return juce::Result::ok();
+    }
+
+    juce::Result readMelody (const juce::var& source, Melody& melody)
+    {
+        if (source.isVoid())
+            return juce::Result::ok();   // saved before there was a piano roll
+
+        if (! readInt (source["bars"], 1, Melody::maxBars, melody.bars))
+            return fail ("melody bars must be 1-8.");
+
+        return readNotes (source, "melody", melody.notes);
     }
 
     juce::var patternToVar (const BeatPattern& pattern)
@@ -215,7 +212,15 @@ namespace
         auto* object = new juce::DynamicObject();
         object->setProperty ("name", pattern.name);
         object->setProperty ("drums", PatternSerializer::toVar (pattern.drums));
-        object->setProperty ("melody", melodyToVar (pattern.melody));
+
+        auto* melody = new juce::DynamicObject();
+        melody->setProperty ("bars", pattern.melody.bars);
+        melody->setProperty ("events", notesToVar (pattern.melody.notes));
+        object->setProperty ("melody", juce::var (melody));
+
+        auto* piano = new juce::DynamicObject();
+        piano->setProperty ("events", notesToVar (pattern.piano));
+        object->setProperty ("piano", juce::var (piano));
         return juce::var (object);
     }
 
@@ -242,6 +247,11 @@ namespace
 
             if (const auto result = readMelody (item["melody"], pattern.melody); result.failed())
                 return result;
+
+            // Files from before the piano channel do not have it.
+            if (const auto& piano = item["piano"]; ! piano.isVoid())
+                if (const auto result = readNotes (piano, "piano", pattern.piano); result.failed())
+                    return result;
 
             patterns.push_back (std::move (pattern));
         }
@@ -413,10 +423,12 @@ namespace
         for (const auto& channel : *channels)
         {
             const auto id = channel["id"].toString();
-            const int index = id == BeatProject::melodyChannelId ? BeatProject::melodyChannel
-                                                                : PatternSerializer::findLane ({}, id);
+            int index = 0;
 
-            if (index < 0)
+            while (index < BeatProject::numChannels && BeatProject::getChannelId (index) != id)
+                ++index;
+
+            if (index == BeatProject::numChannels)
                 return fail ("Unknown or missing channel id.");
 
             if (seenIds.contains (id))
@@ -427,14 +439,14 @@ namespace
             if (const auto result = readChannel (channel, projectFile, loaded.channels[static_cast<size_t> (index)]); result.failed())
                 return fail ("Channel '" + id + "': " + result.getErrorMessage());
 
-            if (const auto& instrument = channel["instrument"]; index == BeatProject::melodyChannel && ! instrument.isVoid())
+            if (const auto& instrument = channel["instrument"]; BeatProject::playsNotes (index) && ! instrument.isVoid())
             {
                 PluginState plugin;
 
                 if (const auto result = readPlugin (instrument, plugin); result.failed())
                     return result;
 
-                loaded.channels[BeatProject::melodyChannel].instrument = std::move (plugin);
+                loaded.channels[static_cast<size_t> (index)].instrument = std::move (plugin);
             }
         }
 
@@ -475,7 +487,7 @@ namespace ProjectSerializer
             const auto& channel = project.channels[static_cast<size_t> (i)];
 
             auto* object = new juce::DynamicObject();
-            object->setProperty ("id", getChannelId (i));
+            object->setProperty ("id", BeatProject::getChannelId (i));
             object->setProperty ("sample", sampleToVar (channel.sample, projectFile));
             object->setProperty ("volume_db", channel.volumeDb);
             object->setProperty ("pan", channel.pan);
@@ -483,7 +495,7 @@ namespace ProjectSerializer
             object->setProperty ("soloed", channel.soloed);
             object->setProperty ("effects", effectsToVar (channel.effects));
 
-            if (i == BeatProject::melodyChannel)
+            if (BeatProject::playsNotes (i))
                 object->setProperty ("instrument", channel.instrument ? pluginToVar (*channel.instrument) : juce::var());
 
             channels.add (juce::var (object));

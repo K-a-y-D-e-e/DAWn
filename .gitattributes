@@ -1,2 +1,3 @@
 *.bat text eol=crlf
 *.npz binary
+*.ogg binary

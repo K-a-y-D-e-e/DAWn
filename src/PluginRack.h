@@ -4,7 +4,7 @@
 #include "PatternPlayback.h"
 
 /** Hosts the VST3 plugins of a project in a Tracktion Edit: up to eight effects for each
-    channel and the master, and an instrument that can play the melody.
+    channel and the master, and an instrument for each channel that plays notes.
 
     Only plugins that the user has scanned are ever loaded. A project can refer to others,
     and those are kept as missing, so that saving the project again does not lose them.
@@ -39,10 +39,10 @@ public:
     void moveEffect (int channel, int index, int newIndex);
     void setBypassed (int channel, int index, bool bypassed);
 
-    /** Without an instrument, the melody plays its sample or the built-in synth. */
-    const std::optional<Slot>& getInstrument() const              { return instrument; }
-    juce::Result setInstrument (const juce::PluginDescription&);
-    void removeInstrument();
+    /** Only for channels that play notes. Without an instrument, they play their sample or the built-in one. */
+    const std::optional<Slot>& getInstrument (int channel) const  { return instruments[static_cast<size_t> (channel)]; }
+    juce::Result setInstrument (int channel, const juce::PluginDescription&);
+    void removeInstrument (int channel);
 
     /** Opens the plugin's own window, or brings it to the front. */
     static void showWindow (const Slot&);
@@ -64,7 +64,7 @@ private:
     tracktion::Edit& edit;
     PatternPlayback& playback;
     std::array<std::vector<Slot>, numChannels> effects;
-    std::optional<Slot> instrument;
+    std::array<std::optional<Slot>, numChannels> instruments;    // empty for drums and the master
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginRack)
 };

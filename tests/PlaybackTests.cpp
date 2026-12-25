@@ -141,7 +141,7 @@ public:
             playback.update (sequence ({}, melody));
             expect (TestHelpers::findHits (device.play (0.5)).empty());
 
-            playback.audition (PatternPlayback::sampleRootNote, 100);
+            playback.audition (BeatProject::melodyChannel, PatternPlayback::sampleRootNote, 100);
             expectEquals (static_cast<int> (TestHelpers::findHits (device.play (0.2)).size()), 1);
             playback.stopAudition();
             device.play (0.2);
@@ -167,6 +167,24 @@ public:
                 expectWithinAbsoluteError (hits[0], 0, 48);
                 expectWithinAbsoluteError (hits[1], 72000, 48);
             }
+        }
+
+        beginTest ("Piano notes can be auditioned");
+        {
+            TestHelpers::TestEngine host;
+            TestHelpers::OfflineDevice device (host.engine);
+            PatternPlayback playback (*host.edit);
+            playback.update (sequence ({}));
+            playback.prepareInstrument (BeatProject::pianoChannel);
+            device.play (0.2);
+            playback.audition (BeatProject::pianoChannel, 60, 100);
+            const auto held = device.play (0.5);
+            playback.stopAudition();
+            device.play (0.8);
+            const auto released = device.play (0.1);
+            const auto isLoud = [] (float x) { return std::abs (x) > 0.01f; };
+            expect (std::any_of (held.end() - 4800, held.end(), isLoud));
+            expect (std::none_of (released.begin(), released.end(), [] (float x) { return std::abs (x) > 0.0001f; }));
         }
     }
 
