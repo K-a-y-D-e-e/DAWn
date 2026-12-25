@@ -17,13 +17,13 @@ class PatternPlayback
 public:
     static constexpr int ticksPerQuarterNote = 960;
 
-    /** The melody channel's sample plays at its own pitch on this MIDI note, and the piano channel's on the other. */
+    /** The melody channel's sample plays at its own pitch on this MIDI note, and those of the piano and lead channels on the other. */
     static constexpr int sampleRootNote = 36, pianoSampleRootNote = 60;
 
     explicit PatternPlayback (tracktion::Edit&);
 
     /** Assigns a WAV file to a channel. On failure the previous sample is kept.
-        Without a sample, a drum channel is silent, the melody plays a sine bass, and the piano channel a grand piano.
+        Without a sample, a drum channel is silent, the melody plays a sine bass, the piano channel a grand piano, and the lead channel a bell.
     */
     juce::Result setSample (int channel, const juce::File&);
 

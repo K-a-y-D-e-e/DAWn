@@ -50,7 +50,7 @@ public:
     {
         const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
-        label.setText (isEmpty ? (lane == BeatProject::melodyChannel ? "Sine synth" : lane == BeatProject::pianoChannel ? "Grand piano" : "No sample") : (isMissing ? "Missing: " : "") + file.getFileName(),
+        label.setText (isEmpty ? (lane == BeatProject::melodyChannel ? "Sine synth" : lane == BeatProject::pianoChannel ? "Grand piano" : lane == BeatProject::leadChannel ? "Bell synth" : "No sample") : (isMissing ? "Missing: " : "") + file.getFileName(),
                        juce::dontSendNotification);
         label.setTooltip (file.getFullPathName());
         label.setColour (juce::Label::textColourId, isEmpty ? Studio::Colours::textMuted
@@ -292,6 +292,8 @@ private:
             s.load->setTooltip ("Load an 808 or other sample to play the notes. It sounds at its own pitch on C3.");
         else if (lane == BeatProject::pianoChannel)
             s.load->setTooltip ("Load a sample to play the notes instead of the grand piano. It sounds at its own pitch on C5.");
+        else if (lane == BeatProject::leadChannel)
+            s.load->setTooltip ("Load a sample to play the notes. It sounds at its own pitch on C5.");
 
         s.load->onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
         addAndMakeVisible (*s.load);

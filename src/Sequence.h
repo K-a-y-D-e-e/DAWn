@@ -17,11 +17,11 @@ struct Sequence
     std::array<std::vector<Hit>, DrumPattern::numLanes> hits;
 
     /** In order. Notes of the same pitch do not overlap, because MIDI cannot hold a key down twice. */
-    std::vector<MelodyNote> notes, piano;
+    std::vector<MelodyNote> notes, piano, lead;
 
     /** The notes of a channel for which BeatProject::playsNotes() is true. */
-    std::vector<MelodyNote>& getNotes (int channel)                { return channel == BeatProject::pianoChannel ? piano : notes; }
-    const std::vector<MelodyNote>& getNotes (int channel) const    { return channel == BeatProject::pianoChannel ? piano : notes; }
+    std::vector<MelodyNote>& getNotes (int channel)                { return channel == BeatProject::pianoChannel ? piano : channel == BeatProject::leadChannel ? lead : notes; }
+    const std::vector<MelodyNote>& getNotes (int channel) const    { return channel == BeatProject::pianoChannel ? piano : channel == BeatProject::leadChannel ? lead : notes; }
 
     int lengthTicks = 0;
 

@@ -96,10 +96,17 @@ class Melody(Document):
     events: list[NoteEvent]
 
 
+class Lead(Document):
+    events: list[NoteEvent]
+
+
 class Pattern(Document):
+    """`melody` is the bass, as in a project file, and also says how long the pattern is."""
+
     name: str
     drums: StepPattern
     melody: Melody
+    lead: Lead = Lead(events=[])
 
 
 class Clip(Document):

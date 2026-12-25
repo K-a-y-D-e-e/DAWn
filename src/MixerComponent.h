@@ -62,7 +62,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
-    static constexpr int stripWidth = 104;
+    static constexpr int stripWidth = 90;
 
     struct Strip
     {

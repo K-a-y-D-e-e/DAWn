@@ -21,6 +21,13 @@ class BassNote(BaseModel):
     )
 
 
+class MelodyNote(BaseModel):
+    step: int = Field(description="Start, in 1/16 steps from the start of the pattern. Bar 2 starts at 16.")
+    length: int = Field(description="Length in 1/16 steps.")
+    note: int = Field(description="MIDI note, 48 to 96. Middle C is 60.")
+    accent: bool
+
+
 class Touch(BaseModel):
     """How a drummer played one hit."""
 
@@ -38,6 +45,7 @@ class PatternPlan(BaseModel):
     closed_hat: str = Field(description=_DRUMS)
     open_hat: str = Field(description=_DRUMS)
     bass: list[BassNote]
+    melody: list[MelodyNote] = Field(default_factory=list, description="One note at a time, above the bass.")
     touches: dict[LaneId, dict[int, Touch]] = Field(
         default_factory=dict, description="By drum and step. Hits without one are humanized instead."
     )
