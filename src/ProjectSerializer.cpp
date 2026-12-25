@@ -68,9 +68,11 @@ namespace
                 return juce::Result::ok();
         }
 
-        // Not absolute here if the project was made on another operating system.
         if (juce::File::isAbsolutePath (path.toString()))
             result = juce::File (path.toString());
+        else if (result == juce::File())   // the path is from another operating system
+            result = projectFile.getSiblingFile (path.toString().replaceCharacter ('\\', '/')
+                                                     .fromLastOccurrenceOf ("/", false, false));
 
         return juce::Result::ok();
     }

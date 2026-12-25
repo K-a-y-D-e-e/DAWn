@@ -39,6 +39,7 @@ public:
     /** Shows a lane's sample, or "No sample" for an empty File. */
     void setSample (int lane, const juce::File& file, bool isMissing = false)
     {
+        strip (lane).sample = file;
         const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
         label.setText (isEmpty ? "No sample" : (isMissing ? "Missing: " : "") + file.getFileName(),
@@ -61,11 +62,11 @@ public:
         if (onSoloChange) onSoloChange (lane, settings.soloed);
     }
 
-    /** A lane's mixer controls. The sample is left empty. */
-    ChannelSettings getMixer (int lane) const
+    /** A lane's sample and mixer controls. */
+    ChannelSettings getSettings (int lane) const
     {
         const auto& s = strips[static_cast<size_t> (lane)];
-        return { {}, s.volume.getValue(), s.pan.getValue(), s.mute.getToggleState(), s.solo.getToggleState() };
+        return { s.sample, s.volume.getValue(), s.pan.getValue(), s.mute.getToggleState(), s.solo.getToggleState() };
     }
 
     /** Updates the pads after the pattern has been changed elsewhere. */
@@ -211,6 +212,7 @@ public:
 private:
     struct Strip
     {
+        juce::File sample;
         juce::Label name, sampleLabel;
         juce::TextButton mute { "M" }, solo { "S" };
         std::unique_ptr<IconButton> load;

@@ -227,9 +227,11 @@ void StudioLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
 
     if (slider.isEnabled())
     {
-        const float origin = bipolar ? area.getCentreY() : area.getBottom();
-        const auto bar = slider.isHorizontal()
-            ? area.withRight (position)
+        const bool horizontal = slider.isHorizontal();
+        const float origin = bipolar ? (horizontal ? area.getCentreX() : area.getCentreY())
+                                     : (horizontal ? area.getX() : area.getBottom());
+        const auto bar = horizontal
+            ? area.withLeft (juce::jmin (origin, position)).withRight (juce::jmax (origin, position))
             : area.withTop (juce::jmin (origin, position) - 1.0f).withBottom (juce::jmax (origin, position) + 1.0f)
                   .getIntersection (area);
 
@@ -241,7 +243,8 @@ void StudioLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
     if (bipolar)
     {
         g.setColour (C::textMuted.withAlpha (0.5f));
-        g.fillRect (area.withSizeKeepingCentre (area.getWidth(), 1.0f));
+        g.fillRect (slider.isHorizontal() ? area.withSizeKeepingCentre (1.0f, area.getHeight())
+                                          : area.withSizeKeepingCentre (area.getWidth(), 1.0f));
     }
 
     if (slider.hasKeyboardFocus (true))

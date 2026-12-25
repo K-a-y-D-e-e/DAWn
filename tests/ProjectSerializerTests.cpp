@@ -35,6 +35,24 @@ public:
             expect (loaded.channels[0].sample == moved.getChildFile ("samples/kick.wav"));
         }
 
+        beginTest ("A sample path from another operating system is kept as missing");
+        {
+           #if JUCE_WINDOWS
+            const juce::String foreignPath ("/home/me/clap.wav");
+           #else
+            const juce::String foreignPath ("C:\\Beats\\clap.wav");
+           #endif
+
+            auto json = juce::JSON::parse (ProjectSerializer::toJson (original, projectFile));
+            auto* sample = new juce::DynamicObject();
+            sample->setProperty ("path", foreignPath);
+            json["channels"][0].getDynamicObject()->setProperty ("sample", juce::var (sample));
+
+            BeatProject loaded;
+            expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, loaded));
+            expectEquals (loaded.channels[0].sample.getFileName(), juce::String ("clap.wav"));
+        }
+
         beginTest ("An older pattern file replaces only the pattern");
         {
             const auto file = temp.folder.getChildFile ("pattern.json");

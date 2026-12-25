@@ -380,13 +380,7 @@ namespace
             project.pattern = pattern;
 
             for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-            {
-                auto& channel = project.channels[static_cast<size_t> (lane)];
-                channel = channelRack.getMixer (lane);
-
-                if (playback != nullptr)
-                    channel.sample = playback->getSample (lane);
-            }
+                project.channels[static_cast<size_t> (lane)] = channelRack.getSettings (lane);
 
             return project;
         }
@@ -404,7 +398,8 @@ namespace
             for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
             {
                 const auto& channel = project.channels[static_cast<size_t> (lane)];
-                const bool isReadable = playback == nullptr || playback->restoreSample (lane, channel.sample);
+                const bool isReadable = playback != nullptr ? playback->restoreSample (lane, channel.sample)
+                                                            : channel.sample == juce::File() || channel.sample.existsAsFile();
 
                 channelRack.setMixer (lane, channel);
                 channelRack.setSample (lane, channel.sample, ! isReadable);
