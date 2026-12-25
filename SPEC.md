@@ -259,6 +259,49 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
   selected pattern.
 - Version 1 files had a single `pattern` and `melody` at the top level. They can still be opened.
 
+### Backend API
+
+The backend listens on `127.0.0.1` only, on port 47830. Every request needs an `X-AI-DAW` header,
+which web pages cannot send, so that a page in a browser cannot use the service.
+
+- `GET /v1/health` returns an `ai-daw.health` document with the engines and whether each can be used.
+- `POST /v1/beats` takes an `ai-daw.beat-request` and returns an `ai-daw.beat`.
+- Every problem is returned as an `ai-daw.error` with a `code` and a `message` for the user.
+
+```json
+{
+  "schema": "ai-daw.beat-request",
+  "version": 1,
+  "prompt": "dark drill in F# minor, 142 BPM",
+  "engine": "builtin",
+  "seed": 7
+}
+```
+
+- `prompt` has 1-2000 characters.
+- `engine` is `builtin`, which works offline.
+- `seed` may be left out. The built-in engine gives the same beat for the same prompt and seed.
+
+```json
+{
+  "schema": "ai-daw.beat",
+  "version": 1,
+  "name": "Grey Estate",
+  "engine": "builtin",
+  "seed": 7,
+  "tempo_bpm": 142.0,
+  "key": { "root": "F#", "mode": "minor" },
+  "patterns": [],
+  "playlist": []
+}
+```
+
+- `patterns` and `playlist` are the same as in a project file.
+- `mode` is `major`, `minor`, `dorian` or `phrygian`.
+- A note may have a `pitch_bend` list. Each entry has an `offset_ticks` from the start of the note
+  and a `value` from -8192 to 8192, where 8192 is 12 semitones up. The pitch moves in a straight
+  line from one entry to the next.
+
 ## 5. Milestone Roadmap
 
 ### M1 — Compiling Window & Engine Shell

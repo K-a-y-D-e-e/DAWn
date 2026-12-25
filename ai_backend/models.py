@@ -1,0 +1,115 @@
+"""The JSON documents of the API. Times are in ticks at PPQ 960, and a bar is 3840 ticks."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+PPQ = 960
+STEPS = 16
+STEP_TICKS = PPQ // 4
+BAR_TICKS = STEPS * STEP_TICKS
+
+MAX_PATTERN_BARS = 8
+MAX_SONG_BARS = 256
+MAX_SEED = 2**31 - 1
+
+# A pitch_bend value of 8192 is this many semitones up.
+BEND_RANGE_SEMITONES = 12
+
+Engine = Literal["builtin"]
+LaneId = Literal["kick", "snare", "closed_hat", "open_hat"]
+Mode = Literal["major", "minor", "dorian", "phrygian"]
+Root = Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+LANE_NOTES: dict[LaneId, int] = {"kick": 36, "snare": 38, "closed_hat": 42, "open_hat": 46}
+
+
+class Document(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class EngineStatus(Document):
+    id: Engine
+    available: bool
+    message: str
+
+
+class Health(Document):
+    schema_: Literal["ai-daw.health"] = Field("ai-daw.health", alias="schema")
+    version: Literal[1] = 1
+    engines: list[EngineStatus]
+
+
+class BeatRequest(Document):
+    schema_: Literal["ai-daw.beat-request"] = Field(alias="schema")
+    version: Literal[1]
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    engine: Engine = "builtin"
+    seed: int | None = Field(None, ge=0, le=MAX_SEED)
+
+
+class Key(Document):
+    root: Root
+    mode: Mode
+
+
+class Lane(Document):
+    id: LaneId
+    midi_note: int
+    enabled: list[bool]
+    velocities: list[int]
+    micro_offsets_ticks: list[int]
+
+
+class StepPattern(Document):
+    schema_: Literal["ai-daw.step-pattern"] = Field("ai-daw.step-pattern", alias="schema")
+    version: Literal[1] = 1
+    steps: Literal[16] = 16
+    step_length_ticks: int = STEP_TICKS
+    swing_percent: float = Field(ge=50, le=75)
+    lanes: list[Lane]
+
+
+class PitchBend(Document):
+    offset_ticks: int = Field(ge=0)
+    value: int = Field(ge=-8192, le=8192)
+
+
+class NoteEvent(Document):
+    type: Literal["note"] = "note"
+    start_tick: int = Field(ge=0)
+    duration_ticks: int = Field(ge=1)
+    note: int = Field(ge=0, le=127)
+    velocity: int = Field(ge=1, le=127)
+    pitch_bend: list[PitchBend] = []
+
+
+class Melody(Document):
+    bars: int = Field(ge=1, le=MAX_PATTERN_BARS)
+    events: list[NoteEvent]
+
+
+class Pattern(Document):
+    name: str
+    drums: StepPattern
+    melody: Melody
+
+
+class Clip(Document):
+    pattern: int
+    track: int
+    start_bar: int
+
+
+class Beat(Document):
+    """A generated beat. `patterns` and `playlist` are the same as in a project file."""
+
+    schema_: Literal["ai-daw.beat"] = Field("ai-daw.beat", alias="schema")
+    version: Literal[1] = 1
+    name: str
+    engine: Engine
+    seed: int
+    tempo_bpm: float = Field(ge=20, le=300)
+    key: Key
+    patterns: list[Pattern]
+    playlist: list[Clip]

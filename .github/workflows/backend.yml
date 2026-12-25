@@ -1,0 +1,29 @@
+name: AI backend
+
+on:
+  pull_request:
+    paths: ["ai_backend/**", ".github/workflows/backend.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r ai_backend/requirements-dev.txt
+      - run: ruff check ai_backend
+      - run: ruff format --check ai_backend
+      - run: mypy --config-file ai_backend/pyproject.toml ai_backend
+      - run: python -m pytest
+        working-directory: ai_backend

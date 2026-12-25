@@ -1,0 +1,47 @@
+"""What a planner decides: which hits and notes, but not yet how hard or how exactly in time."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from .models import Mode, Root
+
+Feel = Literal["tight", "natural", "laid_back"]
+
+_DRUMS = "16 characters, one for each 1/16 step: X accented hit, x hit, g quiet ghost hit, - silence."
+
+
+class BassNote(BaseModel):
+    step: int = Field(description="Start, in 1/16 steps from the start of the pattern. Bar 2 starts at 16.")
+    length: int = Field(description="Length in 1/16 steps.")
+    note: int = Field(description="MIDI note, 24 to 60. C1 is 24 and C2 is 36.")
+    accent: bool
+    glide_to: int | None = Field(
+        description="MIDI note that the pitch slides to during the note, at most 12 semitones away. Null for none."
+    )
+
+
+class PatternPlan(BaseModel):
+    name: str = Field(description="Short, such as Verse A.")
+    bars: int = Field(description="1 to 8. The drums repeat in every bar, and the bass runs through all of them.")
+    kick: str = Field(description=_DRUMS)
+    snare: str = Field(description=_DRUMS)
+    closed_hat: str = Field(description=_DRUMS)
+    open_hat: str = Field(description=_DRUMS)
+    bass: list[BassNote]
+
+
+class Section(BaseModel):
+    pattern: int = Field(description="Index into patterns, from 0.")
+    repeats: int = Field(description="How many times the pattern plays in a row, 1 to 16.")
+
+
+class BeatPlan(BaseModel):
+    title: str = Field(description="A short original working title.")
+    tempo_bpm: float
+    key_root: Root
+    key_mode: Mode
+    swing_percent: float = Field(description="50 is straight, 66 is a triplet feel, 75 is the most.")
+    feel: Feel
+    patterns: list[PatternPlan]
+    arrangement: list[Section] = Field(description="The song, in order.")

@@ -1,0 +1,40 @@
+# AI co-producer service
+
+A small local service that turns a text prompt into an editable beat: drum patterns with velocities, swing and small timing changes, a bass line with 808 glides, and an arrangement. It returns musical data, never audio.
+
+It only listens on this computer, and only answers requests made by the app.
+
+## Setup on Windows
+
+In the repository folder, with Python 3.11:
+
+```bat
+py -3.11 -m venv ai_backend\.venv
+ai_backend\.venv\Scripts\pip install -r ai_backend\requirements.txt
+```
+
+To run it:
+
+```bat
+ai_backend\.venv\Scripts\python -m ai_backend
+```
+
+## What it understands
+
+It works offline and is free. It knows ten genres (trap, drill, boom bap, lo-fi, house, afrobeats, R&B, reggaeton, drum & bass and phonk), and understands tempo ("142 BPM"), key ("F# minor"), moods such as dark, sad or happy, and words such as minimal, busy, loop, "no hats" and "drums only". It ignores everything else.
+
+It follows rules and some randomness. It is not a trained AI model.
+
+No tool can promise that a short groove or bass line does not resemble an existing one, so listen before you release.
+
+## Structure
+
+A planner (`builtin_planner.py`) decides which hits and notes to play. `render.py` checks the plan and humanizes it. The API is described in [SPEC.md](../SPEC.md).
+
+## Tests
+
+```bat
+ai_backend\.venv\Scripts\pip install -r ai_backend\requirements-dev.txt
+cd ai_backend
+.venv\Scripts\python -m pytest
+```
