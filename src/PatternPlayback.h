@@ -31,6 +31,9 @@ public:
     */
     bool restoreSample (int channel, const juce::File&);
 
+    /** Turned off while a plugin plays the melody. */
+    void setBuiltInInstrumentEnabled (bool);
+
     juce::File getSample (int channel) const              { return samples[static_cast<size_t> (channel)]; }
 
     struct UpdateResult
@@ -108,4 +111,5 @@ private:
     tracktion::MidiClip::Ptr melodyClip;
     std::vector<MelodyNote> melodyClipNotes;            // what the clip holds
     tracktion::Plugin::Ptr melodyInstrument;
+    bool usesBuiltInInstrument = true;
 };

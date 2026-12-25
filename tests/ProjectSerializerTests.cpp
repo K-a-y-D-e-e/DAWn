@@ -79,6 +79,13 @@ public:
             root->removeProperty ("patterns");
             root->removeProperty ("playlist");
             root->removeProperty ("master_volume_db");
+            root->removeProperty ("master_effects");
+
+            for (auto& channel : *json["channels"].getArray())
+            {
+                channel.getDynamicObject()->removeProperty ("effects");
+                channel.getDynamicObject()->removeProperty ("instrument");
+            }
 
             BeatProject withMelody;
             expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, withMelody));
@@ -112,6 +119,10 @@ public:
                 { "ai-daw.project", "something-else" },
                 { "\"volume_db\": -7.5", "\"volume_db\": 40" },
                 { "\"master_volume_db\": -4.5", "\"master_volume_db\": 7" },
+                { "\"unique_id\": \"fedcba98\"", "\"unique_id\": \"plugin\"" },
+                { "\"name\": \"Big Reverb\"", "\"name\": 5" },
+                { "\"state\": \"8.", "\"state\": \"x" },
+                { "\"bypassed\": false", "\"bypassed\": 0" },
                 { "\"pan\": -0.25", "\"pan\": -2" },
                 { "\"muted\": true", "\"muted\": 1" },
                 { "\"id\": \"snare\"", "\"id\": \"kick\"" },
@@ -158,7 +169,38 @@ private:
         p.channels[BeatProject::melodyChannel] = { kick, -3.0, 0.5, false, false };
         p.channels[0] = { kick, -7.5, -0.25, true, false };
         p.channels[1] = { missing, 6.0, 1.0, false, true };
+
+        PluginState plugin;
+        plugin.description.pluginFormatName = "VST3";
+        plugin.description.name = "Big Reverb";
+        plugin.description.manufacturerName = "Someone";
+        plugin.description.uniqueId = static_cast<int> (0xfedcba98);
+        plugin.description.fileOrIdentifier = "C:\\VST3\\Big Reverb.vst3";
+        plugin.state = juce::MemoryBlock ("settings", 8).toBase64Encoding();
+        p.channels[2].effects = { plugin, plugin };
+        p.channels[2].effects[1].bypassed = true;
+        p.channels[BeatProject::melodyChannel].instrument = plugin;
+        p.masterEffects = { plugin };
         return p;
+    }
+
+    void expectSame (const PluginState& a, const PluginState& b)
+    {
+        expectEquals (a.description.name, b.description.name);
+        expectEquals (a.description.pluginFormatName, b.description.pluginFormatName);
+        expectEquals (a.description.manufacturerName, b.description.manufacturerName);
+        expectEquals (a.description.uniqueId, b.description.uniqueId);
+        expectEquals (a.description.fileOrIdentifier, b.description.fileOrIdentifier);
+        expectEquals (a.state, b.state);
+        expect (a.bypassed == b.bypassed);
+    }
+
+    void expectSame (const std::vector<PluginState>& a, const std::vector<PluginState>& b)
+    {
+        expectEquals (static_cast<int> (a.size()), static_cast<int> (b.size()));
+
+        for (size_t i = 0; i < juce::jmin (a.size(), b.size()); ++i)
+            expectSame (a[i], b[i]);
     }
 
     void expectOk (const juce::Result& result)    { expect (result.wasOk(), result.getErrorMessage()); }
@@ -167,6 +209,7 @@ private:
     {
         expectEquals (a.tempoBpm, b.tempoBpm);
         expectEquals (a.masterVolumeDb, b.masterVolumeDb);
+        expectSame (a.masterEffects, b.masterEffects);
         expect (a.playlist == b.playlist);
         expectEquals (static_cast<int> (a.patterns.size()), static_cast<int> (b.patterns.size()));
 
@@ -185,6 +228,11 @@ private:
             expectEquals (x.volumeDb, y.volumeDb);
             expectEquals (x.pan, y.pan);
             expect (x.muted == y.muted && x.soloed == y.soloed);
+            expectSame (x.effects, y.effects);
+            expect (x.instrument.has_value() == y.instrument.has_value());
+
+            if (x.instrument && y.instrument)
+                expectSame (*x.instrument, *y.instrument);
         }
     }
 };

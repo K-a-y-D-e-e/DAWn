@@ -50,8 +50,16 @@ public:
     std::function<void (int channel, const MixerControls&)> onChannelChange;
     std::function<void (double volumeDb)> onMasterVolumeChange;
 
+    /** Called when a strip is clicked. The master comes after the last channel. */
+    std::function<void (int channel)> onChannelSelected;
+    void selectChannel (int channel);
+
+    /** The empty space beside the strips. */
+    juce::Rectangle<int> getSpareBounds() const;
+
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
 
 private:
     static constexpr int stripWidth = 104;
@@ -73,6 +81,7 @@ private:
     juce::Slider masterVolume;
     LevelMeterComponent masterMeter;
     juce::Label masterValue;
+    int selected = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerComponent)
 };

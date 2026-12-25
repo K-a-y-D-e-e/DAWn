@@ -6,7 +6,7 @@ The project is designed around editable musical data—MIDI, drum patterns, groo
 
 ## Current Status
 
-Milestone 1 and Milestone 2 are complete and merged into `main`. Milestone 3 has started.
+Milestone 1 and Milestone 2 are complete and merged into `main`. The features of Milestone 3 are built and under review.
 
 Implemented in Milestone 1:
 
@@ -42,9 +42,10 @@ Implemented from Milestone 3:
 - Loops of 1 to 8 bars, with the drum pattern repeating under the melody
 - A built-in sine bass, or any WAV played at the pitch of each note
 - Mixer with a fader, pan, mute, solo and stereo peak meter for each channel, and a master fader and meter
+- VST3 effects on each channel and the master, and a VST3 instrument for the bass channel. Plugins are scanned in a separate process, and their settings are saved with the project
 - 24-bit stereo WAV export at 44.1, 48 or 96 kHz, with optional stems for each channel
 
-An export matches what is heard, including the master volume, which starts at -3 dB. The status bar says if a file clips. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
+An export matches what is heard, including the master volume, which starts at -3 dB. The status bar says if a file clips. Stems leave out the master's effects. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
 
 ### Known Limitations
 
@@ -53,7 +54,8 @@ An export matches what is heard, including the master volume, which starts at -3
 - Saved beats refer to sample files on disk and do not contain them.
 - Negative offsets before time zero are clamped.
 - Sample tails are not yet choked.
-- There is no master limiter yet.
+- There is no built-in master limiter. A VST3 one can be used on the master.
+- Drum channels cannot use a VST3 instrument yet, and plugin settings cannot be automated.
 - The UI is functional but still requires a professional DAW visual redesign.
 
 Current stable branch: `main`
@@ -73,7 +75,6 @@ In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`)
 ## Planned Features
 
 - Mixer routing: sends and groups
-- VST3 instrument and effect hosting
 - Local Python AI Beat Co-Producer
 - Text-to-Beat generation
 - Reference-track groove, chord, BPM, and key extraction

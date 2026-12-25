@@ -56,6 +56,16 @@ public:
                                                             : (isMissing ? Studio::Colours::error : Studio::Colours::text));
     }
 
+    /** Shows the plugin that plays the melody instead of its sample, or none for an empty name. */
+    void setMelodyPlugin (const juce::String& pluginName)
+    {
+        auto& s = strip (BeatProject::melodyChannel);
+        s.pluginLabel.setText (pluginName, juce::dontSendNotification);
+        s.pluginLabel.setTooltip (pluginName + " plays the notes. It can be changed in the mixer.");
+        s.pluginLabel.setVisible (pluginName.isNotEmpty());
+        s.sampleLabel.setVisible (pluginName.isEmpty());
+    }
+
     /** Shows a channel's mixer settings, without calling onChannelChange. The sample is separate. */
     void setMixer (int channel, const ChannelSettings& settings)    { strip (channel).controls->setValues (settings); }
 
@@ -177,6 +187,7 @@ public:
 
             s.load->setBounds (row.removeFromLeft (26).withSizeKeepingCentre (26, 24));
             s.sampleLabel.setBounds (row.removeFromLeft (juce::jlimit (90, 160, getWidth() / 9)));
+            s.pluginLabel.setBounds (s.sampleLabel.getBounds());
             row.removeFromLeft (M::gap);
 
             s.controls->volume.setBounds (row.removeFromLeft (M::knobSize)
@@ -209,7 +220,7 @@ public:
 private:
     struct Strip
     {
-        juce::Label name, sampleLabel;
+        juce::Label name, sampleLabel, pluginLabel;
         std::unique_ptr<IconButton> load;
         std::unique_ptr<MixerControls> controls;
     };
@@ -278,6 +289,8 @@ private:
         s.sampleLabel.setFont (Studio::Fonts::small());
         setSample (lane, {});
         addAndMakeVisible (s.sampleLabel);
+        s.pluginLabel.setFont (Studio::Fonts::small());
+        addChildComponent (s.pluginLabel);
 
         addAndMakeVisible (s.controls->volume);
         addAndMakeVisible (s.controls->pan);
