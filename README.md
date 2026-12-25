@@ -75,8 +75,7 @@ In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`)
 ## Planned Features
 
 - Mixer routing: sends and groups
-- Local Python AI Beat Co-Producer
-- Text-to-Beat generation
+- The co-producer panel in the app. The local service that it will use is in `ai_backend/`
 - Reference-track groove, chord, BPM, and key extraction
 
 ## Architecture
@@ -101,10 +100,10 @@ Responsibilities:
 
 Located in `ai_backend/`.
 
+A local FastAPI service. It turns a text prompt into an editable beat, either offline or with Claude. See [ai_backend/README.md](ai_backend/README.md).
+
 Planned responsibilities:
 
-- FastAPI service
-- Text-to-Beat orchestration
 - Reference-track analysis
 - BPM and beat-grid detection
 - Key and chord extraction
