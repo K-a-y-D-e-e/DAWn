@@ -304,6 +304,8 @@ which web pages cannot send, so that a page in a browser cannot use the service.
 - A note may have a `pitch_bend` list. Each entry has an `offset_ticks` from the start of the note
   and a `value` from -8192 to 8192, where 8192 is 12 semitones up. The pitch moves in a straight
   line from one entry to the next.
+- The app starts the service from `ai_backend/.venv` when a request finds none running, and talks to it
+  on a background thread. It checks a beat with the same rules as a project file before using it.
 
 ## 5. Milestone Roadmap
 

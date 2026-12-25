@@ -6,14 +6,9 @@ It only listens on this computer, and only answers requests made by the app.
 
 ## Setup on Windows
 
-In the repository folder, with Python 3.11:
+Install Python 3.11, then double-click `setup.bat` in this folder. Run it again after an update.
 
-```bat
-py -3.11 -m venv ai_backend\.venv
-ai_backend\.venv\Scripts\pip install -r ai_backend\requirements.txt
-```
-
-To run it:
+The app starts the service when it is needed, and stops it when the app closes. To run it yourself instead:
 
 ```bat
 ai_backend\.venv\Scripts\python -m ai_backend

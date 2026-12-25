@@ -37,6 +37,16 @@ struct BeatPattern
 
     /** One loop: the melody's length, with the drums repeated underneath. */
     int getLengthTicks() const    { return melody.bars * drums.getLengthTicks(); }
+
+    bool isEmpty() const
+    {
+        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            for (const auto& step : drums.getLane (lane).steps)
+                if (step.enabled)
+                    return false;
+
+        return melody.notes.empty();
+    }
 };
 
 /** One placement of a pattern in the song. It refers to the pattern, so edits to the

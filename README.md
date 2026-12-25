@@ -47,7 +47,17 @@ Implemented from Milestone 3:
 
 An export matches what is heard, including the master volume, which starts at -3 dB. The status bar says if a file clips. Stems leave out the master's effects. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
 
+Implemented from Milestone 4:
+
+- Co-Producer panel: describe a beat, listen to it with your own samples and mixer, then replace your patterns with it or add it after your song. Everything it makes can be edited
+- A built-in engine that is free and works offline, or Claude with your own Anthropic account
+
+The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
+
 ### Known Limitations
+
+- The co-producer is found through the repository folder, so the app has to stay inside it, as it does after a build.
+- Generated drums are silent until each drum channel has a sample.
 
 - The piano roll has one channel. There is no undo or multiple selection yet.
 - A VST3 instrument only plays glides at the right pitch if its pitch bend range is set to 12 semitones.
@@ -76,7 +86,6 @@ In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`)
 ## Planned Features
 
 - Mixer routing: sends and groups
-- The co-producer panel in the app. The local service that it will use is in `ai_backend/`
 - Reference-track groove, chord, BPM, and key extraction
 
 ## Architecture
