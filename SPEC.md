@@ -283,8 +283,9 @@ which web pages cannot send, so that a page in a browser cannot use the service.
 ```
 
 - `prompt` has 1-2000 characters.
-- `engine` is `builtin`, which works offline.
-- `seed` may be left out. The built-in engine gives the same beat for the same prompt and seed.
+- `engine` is `builtin` for genre rules, or `model` for drums from the trained drum model. Both work
+  offline. In the answer, `engine` is `builtin` if the model has not learned the genre.
+- `seed` may be left out. An engine gives the same beat for the same prompt and seed.
 
 ```json
 {

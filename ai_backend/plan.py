@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .models import Mode, Root
+from .models import LaneId, Mode, Root
 
 Feel = Literal["tight", "natural", "laid_back"]
 
@@ -21,6 +21,13 @@ class BassNote(BaseModel):
     )
 
 
+class Touch(BaseModel):
+    """How a drummer played one hit."""
+
+    velocity: int = Field(description="1 to 127.")
+    offset_ticks: int = Field(description="How early or late, apart from the swing. 240 ticks are 1/16.")
+
+
 class PatternPlan(BaseModel):
     name: str = Field(description="Short, such as Verse A.")
     bars: int = Field(description="1 to 8. The drums repeat in every bar, and the bass runs through all of them.")
@@ -29,6 +36,9 @@ class PatternPlan(BaseModel):
     closed_hat: str = Field(description=_DRUMS)
     open_hat: str = Field(description=_DRUMS)
     bass: list[BassNote]
+    touches: dict[LaneId, dict[int, Touch]] = Field(
+        default_factory=dict, description="By drum and step. Hits without one are humanized instead."
+    )
 
 
 class Section(BaseModel):
@@ -45,3 +55,6 @@ class BeatPlan(BaseModel):
     feel: Feel
     patterns: list[PatternPlan]
     arrangement: list[Section] = Field(description="The song, in order.")
+
+    def uses_model(self) -> bool:
+        return any(pattern.touches for pattern in self.patterns)

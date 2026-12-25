@@ -13,7 +13,7 @@ def client():
 
 def test_health(client):
     engines = client.get("/v1/health").json()["engines"]
-    assert [(engine["id"], engine["available"]) for engine in engines] == [("builtin", True)]
+    assert [(engine["id"], engine["available"]) for engine in engines] == [("builtin", True), ("model", True)]
 
 
 def test_beat(client):
@@ -26,6 +26,12 @@ def test_beat(client):
 
     without_seed = {k: v for k, v in REQUEST.items() if k != "seed"}
     assert client.post("/v1/beats", json=without_seed).json()["seed"] >= 0
+
+
+def test_the_beat_says_who_played_the_drums(client):
+    for prompt, engine in (("dusty boom bap", "model"), ("dark trap", "builtin")):
+        beat = client.post("/v1/beats", json={**REQUEST, "prompt": prompt, "engine": "model"}).json()
+        assert beat["engine"] == engine
 
 
 @pytest.mark.parametrize(

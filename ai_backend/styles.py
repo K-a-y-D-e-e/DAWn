@@ -25,6 +25,7 @@ class Style:
     bass_rhythms: tuple[str, ...] = ()  # empty: the bass follows the kick
     glide_chance: float = 0.0
     sustained: bool = True  # notes ring until the next one, as an 808 does
+    drummer_style: str | None = None  # what the drum model calls it, if it has learned it
     titles: tuple[str, ...] = field(default=("Night Drive", "Low Light", "City Glass", "After Hours"))
 
 
@@ -74,6 +75,7 @@ STYLES: tuple[Style, ...] = (
         snares=("----X-------X---", "----X--g----X---", "----X-------X--g"),
         closed_hats=(X8, "x-x-x-xgx-x-x-xg"),
         open_hats=("----------------", "--------------x-"),
+        drummer_style="hiphop",
         progressions=SOUL_MOVES,
         titles=("Corner Store", "Dusty Needle", "Brick and Vinyl", "Uptown Steam"),
     ),
@@ -88,6 +90,7 @@ STYLES: tuple[Style, ...] = (
         snares=("----x-------x---", "----x-------x--g"),
         closed_hats=(X8, "x-g-x-g-x-g-x-g-"),
         open_hats=("----------------",),
+        drummer_style="hiphop",
         progressions=SOUL_MOVES,
         titles=("Window Seat", "Slow Kettle", "Paper Lamp", "Sunday Rain"),
     ),
@@ -133,6 +136,7 @@ STYLES: tuple[Style, ...] = (
         snares=("----x-------x---", "--------X-------"),
         closed_hats=(X8, "x-xgx-x-x-xgx-xx"),
         open_hats=("----------------", "--------------x-"),
+        drummer_style="soul",
         progressions=SOUL_MOVES,
         glide_chance=0.12,
         titles=("Silk Hour", "Closer Still", "Amber Room", "Slow Orbit"),

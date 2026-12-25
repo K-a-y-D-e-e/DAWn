@@ -160,7 +160,7 @@ void CoProducerPanel::generate()
     if (text.isEmpty())
         return;
 
-    client.requestBeat (text, "builtin",
+    client.requestBeat (text, "model",
                         [this] (const juce::Result& result, const GeneratedBeat& newBeat) { finished (result, newBeat); });
     start (generateButton, "Creating a beat");
 }
@@ -199,7 +199,8 @@ void CoProducerPanel::finished (const juce::Result& result, const GeneratedBeat&
 
         beatName.setText (beat->name, juce::dontSendNotification);
         beatDetails.setText (juce::String (beat->tempoBpm, 1).replace (".0", "") + " BPM, " + beat->key
-                               + (bars > 0 ? ", " + juce::String (bars) + " bars" : juce::String()) + "\n" + names.joinIntoString (", "),
+                               + (bars > 0 ? ", " + juce::String (bars) + " bars" : juce::String()) + "\n" + names.joinIntoString (", ")
+                               + "\n" + (beat->hasModelDrums ? "Drums by your AI model, bass by genre rules" : "Drums and bass by genre rules"),
                              juce::dontSendNotification);
     }
 
