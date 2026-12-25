@@ -1,6 +1,6 @@
 """Turns a plan into an editable beat, and humanizes it.
 
-The plan may come from a language model, so everything in it is brought into range here. The
+The plan may come from a trained model, so everything in it is brought into range here. The
 same plan and seed always give the same beat.
 """
 
