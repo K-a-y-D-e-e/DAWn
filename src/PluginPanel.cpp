@@ -134,8 +134,8 @@ void PluginPanel::refresh()
     {
         auto row = std::make_unique<Row> (slots[static_cast<size_t> (i)], true, i > 0);
         row->onOpen = [this, i] { PluginRack::showWindow (rack.getEffects (channel)[static_cast<size_t> (i)]); };
-        row->onRemove = [this, i, later] { later ([this, i] { rack.removeEffect (channel, i); }); };
-        row->onMoveUp = [this, i, later] { later ([this, i] { rack.moveEffect (channel, i, i - 1); }); };
+        row->onRemove = [this, i, later, clicked = channel] { later ([this, i, clicked] { rack.removeEffect (clicked, i); }); };
+        row->onMoveUp = [this, i, later, clicked = channel] { later ([this, i, clicked] { rack.moveEffect (clicked, i, i - 1); }); };
         row->onActiveChange = [this, i] (bool isActive) { rack.setBypassed (channel, i, ! isActive); };
         addAndMakeVisible (*row);
         rows.push_back (std::move (row));

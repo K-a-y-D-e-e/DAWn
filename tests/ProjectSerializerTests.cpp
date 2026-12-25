@@ -137,7 +137,7 @@ public:
                 { "\"volume_db\": -7.5", "\"volume_db\": 40" },
                 { "\"master_volume_db\": -4.5", "\"master_volume_db\": 7" },
                 { "\"unique_id\": \"fedcba98\"", "\"unique_id\": \"plugin\"" },
-                { "\"name\": \"Big Reverb\"", "\"name\": \"\"" },
+                { "\"name\": \"Big Reverb\"", "\"name\": 5" },
                 { "\"state\": \"8.", "\"state\": \"x" },
                 { "\"bypassed\": false", "\"bypassed\": 0" },
                 { "\"pan\": -0.25", "\"pan\": -2" },
