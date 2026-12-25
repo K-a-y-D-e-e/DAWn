@@ -89,7 +89,9 @@ def _render_lane(lane: LaneId, steps: str, touches: dict[int, Touch], feel: Huma
             offset = feel.snare_delay + _spread(rng, feel.snare_spread)
 
         if touch := touches.get(step):
-            velocity, offset = touch.velocity, _clamp(touch.offset_ticks, -MAX_OFFSET, MAX_OFFSET)
+            velocity = touch.velocity
+            if touch.offset_ticks is not None:
+                offset = _clamp(touch.offset_ticks, -MAX_OFFSET, MAX_OFFSET)
 
         velocities.append(_clamp(velocity, 1, 127))
         offsets.append(max(0, offset) if step == 0 else offset)

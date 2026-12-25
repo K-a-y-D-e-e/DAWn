@@ -192,7 +192,8 @@ def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None) -> BeatPla
 
     if drummer and style.drummer_style:
         played = drummer.play(style.drummer_style, tempo, -1 if sparse else int(busy), straight, seed)
-        (verse_a, verse_b, hook_a, hook_b), swing = played.grooves, played.swing_percent
+        verse_a, verse_b, hook_a, hook_b = played.grooves
+        swing = swing if played.swing_percent is None else played.swing_percent
 
     no_bass = _has(text, ("no bass", "no 808", "no 808s", "without bass", "without 808", "drums only", "only drums"))
     no_drums = _has(text, ("no drums", "without drums", "drumless"))

@@ -25,7 +25,9 @@ class Touch(BaseModel):
     """How a drummer played one hit."""
 
     velocity: int = Field(description="1 to 127.")
-    offset_ticks: int = Field(description="How early or late, apart from the swing. 240 ticks are 1/16.")
+    offset_ticks: int | None = Field(
+        description="How early or late, apart from the swing. 240 ticks are 1/16. Null to humanize it."
+    )
 
 
 class PatternPlan(BaseModel):

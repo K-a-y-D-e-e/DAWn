@@ -1,5 +1,5 @@
 """Measures a trained drum model on performances that it never saw:
-`python -m ai_backend.training.evaluate DATASET_FOLDER MODEL.npz`.
+`python -m ai_backend.training.evaluate GROOVE_FOLDER TRAP.npz MODEL.npz`.
 """
 
 import argparse
@@ -12,7 +12,7 @@ from ai_backend.builtin_planner import plan_beat
 from ai_backend.drummer import TEMPERATURE, Drummer, load_drummer
 from ai_backend.models import STEP_TICKS
 from ai_backend.render import render_beat
-from ai_backend.training.data import STYLES, Bars, load_groove_dataset
+from ai_backend.training.data import STYLES, Bars, load_all
 from ai_backend.training.train import as_inputs, losses
 
 BARS = 400
@@ -66,7 +66,8 @@ def distance(bars: Bars, real: Bars) -> dict[str, float]:
     points = np.linspace(0, 1, 101)
     result = {
         name: float(
-            np.abs(np.quantile(found[name], points) - np.quantile(wanted[name], points)).mean() / wanted[name].std()
+            np.abs(np.quantile(found[name], points) - np.quantile(wanted[name], points)).mean()
+            / max(wanted[name].std(), 1e-6)
         )
         for name in wanted
     }
@@ -76,10 +77,11 @@ def distance(bars: Bars, real: Bars) -> dict[str, float]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset", type=Path)
+    parser.add_argument("groove", type=Path)
+    parser.add_argument("trap", type=Path)
     parser.add_argument("model", type=Path)
     options = parser.parse_args()
-    data = load_groove_dataset(options.dataset)
+    data = load_all(options.groove, options.trap)
     training, test = data["train"], data["test"]
     drummer = load_drummer(options.model)
     weights = drummer.weights
@@ -90,31 +92,38 @@ def main() -> None:
         f"statistics {baseline_loss(training, test):.1f}"
     )
 
+    known = {bar.tobytes() for bar in training.hits}
+    for style, prompt in (("hiphop", "boom bap"), ("trap", "trap")):
+        compare(drummer, training, test, known, style, prompt)
+
+
+def compare(drummer: Drummer, training: Bars, test: Bars, known: set[bytes], style: str, prompt: str) -> None:
     rng = np.random.default_rng(0)
     # The tempo and the number of hits to ask for come from training bars, so that nothing about the
     # test bars reaches the model.
-    hiphop = STYLES.index("hiphop")
-    asked = training.where(rng.choice(np.flatnonzero(training.styles == hiphop), BARS))
+    learned = training.where(training.styles == STYLES.index(style))
+    asked = learned.where(rng.choice(len(learned), BARS))
     inputs = as_inputs(asked)
-    sampled = model.sample(weights, rng, inputs["style"], inputs["tempo"], inputs["density"], TEMPERATURE)
+    sampled = model.sample(drummer.weights, rng, inputs["style"], inputs["tempo"], inputs["density"], TEMPERATURE)
     played, velocities, offsets = np.split(sampled, 3, axis=2)
     written = Bars(played, velocities, offsets, asked.styles, asked.tempos)
-    in_app = bars_from_beats("boom bap", drummer)
-    real = test.where(test.styles == hiphop)
-    known = {bar.tobytes() for bar in training.hits}
-    for name, bars in (("model", written), ("model in the app", in_app), ("real drummers", real)):
-        copies = np.mean([bar.tobytes() in known for bar in bars.hits])
-        print(f"bars from the {name} with the same hits as a training bar: {copies:.0%}")
+    in_app = bars_from_beats(prompt, drummer)
+    rules = bars_from_beats(prompt, None)
+    real = test.where(test.styles == STYLES.index(style))
 
-    print(f"\ndistance from {len(real)} real hip-hop bars, lower is better")
+    print(f"\n{style}: share of bars with the same hits as a training bar")
+    for name, bars in (("model", written), ("model in the app", in_app), ("rules", rules), ("unseen bars", real)):
+        print(f"  {name}: {np.mean([bar.tobytes() in known for bar in bars.hits]):.0%}")
+
+    print(f"{style}: distance from {len(real)} unseen bars, lower is better")
     results = {
-        "model": distance(written, real),
-        "model in the app": distance(in_app, real),
-        "rules": distance(bars_from_beats("boom bap", None), real),
-        "real training bars": distance(training.where(training.styles == hiphop), real),
+        name: distance(bars, real)
+        for name, bars in (("model", written), ("model in the app", in_app), ("rules", rules), ("training", learned))
     }
-    for name in results["model"]:
-        print(f"{name:20}", *(f"{label} {values[name]:.2f}  " for label, values in results.items()))
+    for quality in results["model"]:
+        if quality == "timing spread" and style == "trap":
+            continue  # programmed loops have none
+        print(f"  {quality:20}", *(f"{name} {values[quality]:.2f}  " for name, values in results.items()))
 
 
 if __name__ == "__main__":

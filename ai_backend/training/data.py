@@ -1,10 +1,11 @@
-"""Turns MIDI drum performances into one-bar examples for the drum model.
+"""Turns MIDI drum performances, and loops from transcribe.py, into one-bar examples for the drum model.
 
 Every example has 16 steps of 4 lanes, in the order of LANES: which drums are hit, how hard
 (0-1), and how early or late (-0.5 to 0.5 of a step).
 """
 
 import csv
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,7 +24,7 @@ NOTES = {
     **dict.fromkeys((26, 46), 3),
 }
 
-STYLES = ("hiphop", "funk", "soul", "rock", "punk", "jazz", "latin", "afro", "reggae", "pop", "other")
+STYLES = ("hiphop", "funk", "soul", "rock", "punk", "jazz", "latin", "afro", "reggae", "pop", "other", "trap")
 STYLE_OF = {
     "hiphop": "hiphop", "funk": "funk", "neworleans": "funk", "soul": "soul", "gospel": "soul", "rock": "rock",
     "punk": "punk", "jazz": "jazz", "blues": "jazz", "latin": "latin", "afrocuban": "afro", "afrobeat": "afro",
@@ -88,4 +89,36 @@ def load_groove_dataset(folder: Path) -> dict[str, Bars]:
             )
     return {
         name: Bars(*(np.concatenate(columns) for columns in zip(*rows, strict=True))) for name, rows in parts.items()
+    }
+
+
+def load_trap_loops(file: Path) -> dict[str, Bars]:
+    """The output of transcribe.py. These loops are programmed, so every hit is exactly on its step."""
+    with np.load(file) as loops:
+        loudness, tempos = loops["loudness"].astype(np.float32), loops["tempos"]
+    parts: dict[str, list[tuple]] = {"train": [], "validation": [], "test": []}
+
+    for loop, tempo in zip(loudness, tempos, strict=True):
+        # Many loops share a kick line. All of those go to the same part, so that the test is on new ones.
+        group = hashlib.sha256((loop[:, :, 0] > 0).tobytes()).digest()[0] % 10
+        # Loops repeat themselves. Each different bar counts once.
+        _, first = np.unique((loop > 0).reshape(len(loop), -1), axis=0, return_index=True)
+        bars = loop[np.sort(first)]
+        bars = bars[((bars > 0).sum(axis=(1, 2)) >= 4) & (bars[:, :, :2].max(axis=(1, 2)) > 0)]
+        count = len(bars)
+        parts["test" if group == 0 else "validation" if group == 1 else "train"].append(
+            (bars > 0, bars, np.zeros_like(bars), np.full(count, STYLES.index("trap")), np.full(count, float(tempo)))
+        )
+    return {
+        name: Bars(*(np.concatenate(columns) for columns in zip(*rows, strict=True))) for name, rows in parts.items()
+    }
+
+
+def load_all(groove_folder: Path, trap_file: Path) -> dict[str, Bars]:
+    groove, trap = load_groove_dataset(groove_folder), load_trap_loops(trap_file)
+    return {
+        part: Bars(
+            *(np.concatenate([getattr(groove[part], name), getattr(trap[part], name)]) for name in Bars.__annotations__)
+        )
+        for part in groove
     }

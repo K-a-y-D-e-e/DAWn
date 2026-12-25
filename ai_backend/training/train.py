@@ -1,4 +1,4 @@
-"""Trains the drum model: `python -m ai_backend.training.train DATASET_FOLDER OUTPUT.npz`."""
+"""Trains the drum model: `python -m ai_backend.training.train GROOVE_FOLDER TRAP.npz OUTPUT.npz`."""
 
 import argparse
 import time
@@ -10,7 +10,7 @@ import numpy as np
 import optax
 
 from ai_backend import drum_model as model
-from ai_backend.training.data import STYLES, Bars, load_groove_dataset
+from ai_backend.training.data import STYLES, Bars, load_all
 
 BATCH = 128
 
@@ -107,12 +107,13 @@ def train(data: dict[str, Bars], size: int, epochs: int, seed: int = 0) -> dict[
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dataset", type=Path)
+    parser.add_argument("groove", type=Path, help="folder of the Groove MIDI Dataset")
+    parser.add_argument("trap", type=Path, help="output of transcribe.py")
     parser.add_argument("output", type=Path)
     parser.add_argument("--size", type=int, default=192)
-    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--epochs", type=int, default=12)
     options = parser.parse_args()
-    weights = train(load_groove_dataset(options.dataset), options.size, options.epochs)
+    weights = train(load_all(options.groove, options.trap), options.size, options.epochs)
     half = {name: values.astype(np.float16) for name, values in weights.items()}
     np.savez_compressed(options.output, allow_pickle=False, styles=np.array(STYLES), **half)
 

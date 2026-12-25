@@ -45,6 +45,7 @@ STYLES: tuple[Style, ...] = (
         snares=("--------X-------",),
         closed_hats=(X8, "x-x-x-xxx-x-x-x-", "x-xxx-x-x-xxx-x-", "x-x-xxx-x-x-x-xx"),
         open_hats=("----------------", "--------------x-", "------x---------"),
+        drummer_style="trap",
         progressions=MINOR_MOVES,
         glide_chance=0.22,
         titles=("Cold Chrome", "Midnight Toll", "Steel Garden", "Velvet Alarm"),

@@ -185,3 +185,14 @@ def test_prompt_words_reach_the_model():
     beat = render_beat(plan_beat("boom bap, no hats", 1, drummer), "model", 1)
     assert not any(any(lane.enabled) for pattern in beat.patterns for lane in pattern.drums.lanes[2:])
     assert not plan_beat("boom bap, no drums", 1, drummer).uses_model()
+
+
+def test_trap_keeps_its_backbeat_and_is_humanized():
+    drummer = load_drummer()
+
+    for seed in SEEDS:
+        beat = render_beat(plan_beat("trap", seed, drummer), "model", seed)
+        kick, snare, closed_hat, _ = beat.patterns[1].drums.lanes
+        assert kick.enabled[0] and snare.enabled[8]
+        # Its training loops are exactly on the grid, so the timing is added afterwards.
+        assert any(closed_hat.micro_offsets_ticks)

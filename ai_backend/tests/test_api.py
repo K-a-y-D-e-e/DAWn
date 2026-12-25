@@ -29,7 +29,7 @@ def test_beat(client):
 
 
 def test_the_beat_says_who_played_the_drums(client):
-    for prompt, engine in (("dusty boom bap", "model"), ("dark trap", "builtin")):
+    for prompt, engine in (("dusty boom bap", "model"), ("dark trap", "model"), ("uk drill", "builtin")):
         beat = client.post("/v1/beats", json={**REQUEST, "prompt": prompt, "engine": "model"}).json()
         assert beat["engine"] == engine
 
