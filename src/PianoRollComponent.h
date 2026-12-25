@@ -8,7 +8,8 @@
 
     Left button: click an empty place to add a note, drag a note to move it, drag its
     right end to change its length. Right button: delete. The bars at the bottom set
-    velocities. The selected note can also be edited with the arrow and delete keys.
+    velocities. The selected note can also be edited with the arrow and delete keys, and
+    given a glide to another pitch.
 */
 class PianoRollComponent  : public juce::Component
 {
@@ -48,6 +49,7 @@ private:
     int getSnapTicks() const                      { return snap.getSelectedId(); }
     void paintTimeLines (juce::Graphics&, juce::Rectangle<int>) const;
     void select (int noteIndex);
+    void updateGlideBox();
     void changed();
     void repaintNotes();
 
@@ -55,8 +57,8 @@ private:
     int selected = -1;                // an index into the melody's notes
     int playheadTick = -1;
 
-    juce::Label snapLabel, lengthLabel;
-    juce::ComboBox snap, length;
+    juce::Label glideLabel, snapLabel, lengthLabel;
+    juce::ComboBox glide, snap, length;
     juce::Viewport viewport;
     std::unique_ptr<Grid> grid;
     std::unique_ptr<VelocityLane> velocityLane;

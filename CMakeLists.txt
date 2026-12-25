@@ -38,6 +38,7 @@ target_sources(AIDrivenDAW PRIVATE
     src/PatternSerializer.cpp
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
+    src/BassPlugin.cpp
     src/Sequence.cpp
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp
@@ -87,6 +88,7 @@ target_sources(AIDrivenDAWTests PRIVATE
     src/PatternSerializer.cpp
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
+    src/BassPlugin.cpp
     src/Sequence.cpp
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp

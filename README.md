@@ -36,11 +36,11 @@ Implemented in Milestone 2:
 
 Implemented from Milestone 3:
 
-- Piano roll for an 808 or bass channel: draw, move, resize and delete notes, and set velocities
+- Piano roll for an 808 or bass channel: draw, move, resize and delete notes, set velocities, and make a note glide to another pitch
 - Up to 99 named patterns, arranged into a song of up to 256 bars in the playlist. Clips refer to their pattern, so later edits to the pattern are heard everywhere it is placed
 - Play and export either the selected pattern or the whole song
 - Loops of 1 to 8 bars, with the drum pattern repeating under the melody
-- A built-in sine bass, or any WAV played at the pitch of each note
+- A built-in sine bass, or any WAV played at the pitch of each note, both with 808 glides
 - Mixer with a fader, pan, mute, solo and stereo peak meter for each channel, and a master fader and meter
 - VST3 effects on each channel and the master, and a VST3 instrument for the bass channel. Plugins are scanned in a separate process, and their settings are saved with the project
 - 24-bit stereo WAV export at 44.1, 48 or 96 kHz, with optional stems for each channel
@@ -49,7 +49,8 @@ An export matches what is heard, including the master volume, which starts at -3
 
 ### Known Limitations
 
-- The piano roll has one channel. There is no undo, multiple selection or pitch glides yet.
+- The piano roll has one channel. There is no undo or multiple selection yet.
+- A VST3 instrument only plays glides at the right pitch if its pitch bend range is set to 12 semitones.
 - Playlist clips play their whole pattern. They cannot be trimmed.
 - Saved beats refer to sample files on disk and do not contain them.
 - Negative offsets before time zero are clamped.
