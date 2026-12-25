@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "BeatExporter.h"
+#include "BassPlugin.h"
 #include "PluginRack.h"
 
 class PluginTests  : public juce::UnitTest
@@ -119,7 +120,7 @@ public:
             const int withPlugin = list.size();
             rack.removeInstrument();
             expectEquals (list.size(), withPlugin);
-            expect (list.findFirstPluginOfType<tracktion::FourOscPlugin>() != nullptr);
+            expect (list.findFirstPluginOfType<BassPlugin>() != nullptr);
             edit->getTransport().stop (false, false);
         }
 

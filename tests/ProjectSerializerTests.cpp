@@ -102,6 +102,23 @@ public:
             expect (loaded.patterns[0].melody == Melody());
         }
 
+        beginTest ("A single pitch bend is a jump, and an empty list is none");
+        {
+            const auto load = [&] (const juce::String& bends)
+            {
+                auto text = ProjectSerializer::toJson (original, projectFile);
+                const int start = text.indexOf ("\"pitch_bend\": ") + 14;
+                const int end = text.indexOf (start, "]") + 1;
+                BeatProject loaded;
+                expectOk (ProjectSerializer::fromJson (text.replaceSection (start, end - start, bends), projectFile, loaded));
+                return loaded.patterns[0].melody.notes[0];
+            };
+
+            const auto jump = load (R"([{ "offset_ticks": 480, "value": 4096 }])");
+            expect (jump.glideSemitones == 6 && jump.glideStartTick == 480 && jump.glideLengthTicks == 0);
+            expect (load ("[]") == MelodyNote { 0, 960, 36, 100 });
+        }
+
         beginTest ("Invalid files are rejected and change nothing");
         {
             const auto valid = ProjectSerializer::toJson (original, projectFile);
@@ -130,6 +147,9 @@ public:
                 { "\"bars\": 4", "\"bars\": 9" },
                 { "\"duration_ticks\": 960", "\"duration_ticks\": 0" },
                 { "\"note\": 127", "\"note\": 128" },
+                { "\"offset_ticks\": 480", "\"offset_ticks\": 721" },
+                { "\"value\": 0", "\"value\": 5" },
+                { "\"value\": -4779", "\"value\": -9000" },
                 { "\"start_tick\": 15359", "\"start_tick\": -1" },
                 { "\"swing_percent\": 58.0", "\"swing_percent\": 90" }
             };
@@ -163,6 +183,7 @@ private:
         p.patterns[0].drums.setStep (3, 15, { true, 1, 239 });
         p.patterns[0].melody.bars = 4;
         p.patterns[0].melody.notes = { { 0, 960, 36, 100 }, { 15359, 1, 127, 1 } };
+        p.patterns[0].melody.notes[0].setGlide (-7);
         p.patterns.push_back ({ "Hook", {}, { 2, { { 0, 240, 40, 90 } } } });
         p.patterns[1].drums.setStep (2, 2, { true, 77, 0 });
         p.playlist = { { 1, 7, 255 }, { 0, 0, 0 } };

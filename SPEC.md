@@ -255,6 +255,9 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
   sample, `bass` uses a built-in sine synth. Its sample sounds at its own pitch on note 36.
 - `melody` holds the piano roll. `bars` is 1-8: how many times the drums play before the
   pattern loops. Events have the same fields as in the MIDI schema above. It may be left out.
+  `pitch_bend` may hold one glide: a single entry jumps to a new pitch, and two entries, of which
+  the first has the value 0, slide to it. A value of 8192 is 12 semitones up, and glides are
+  kept in whole semitones.
 - A plain step-pattern file can also be opened. It replaces only the drums of the
   selected pattern.
 - Version 1 files had a single `pattern` and `melody` at the top level. They can still be opened.

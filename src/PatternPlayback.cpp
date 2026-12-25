@@ -1,4 +1,5 @@
 #include "PatternPlayback.h"
+#include "BassPlugin.h"
 
 namespace te = tracktion;
 
@@ -8,6 +9,50 @@ namespace
     {
         const auto beats = static_cast<double> (tick) / PatternPlayback::ticksPerQuarterNote;
         return edit.tempoSequence.toTime (te::BeatPosition::fromBeats (beats));
+    }
+
+    /** Writes the glides as movements of the pitch wheel. The wheel belongs to the whole
+        channel, so a glide ends early if another note starts.
+    */
+    void addGlides (te::MidiList& sequence, const std::vector<MelodyNote>& notes)
+    {
+        constexpr int stepTicks = 10, centre = 8192;
+
+        if (std::none_of (notes.begin(), notes.end(), [] (const auto& n) { return n.glideSemitones != 0; }))
+            return;
+
+        const auto add = [&sequence] (int tick, double semitones)
+        {
+            const int value = centre + juce::roundToInt (semitones / BassPlugin::bendRangeSemitones * centre);
+            sequence.addControllerEvent (te::BeatPosition::fromBeats (static_cast<double> (tick) / PatternPlayback::ticksPerQuarterNote),
+                                         te::MidiControllerEvent::pitchWheelType, juce::jlimit (0, 16383, value), nullptr);
+        };
+
+        for (size_t i = 0; i < notes.size(); ++i)
+        {
+            const auto& note = notes[i];
+
+            if (i == 0 || notes[i - 1].startTick != note.startTick)
+                add (note.startTick, 0.0);
+
+            if (note.glideSemitones == 0)
+                continue;
+
+            const auto next = std::find_if (notes.begin() + static_cast<std::ptrdiff_t> (i), notes.end(),
+                                            [&note] (const auto& n) { return n.startTick > note.startTick; });
+            const int end = next != notes.end() ? juce::jmin (note.getEndTick(), next->startTick) : note.getEndTick();
+            const int glideStart = note.startTick + note.glideStartTick;
+
+            for (int offset = juce::jmin (stepTicks, note.glideLengthTicks); glideStart + offset < end;
+                 offset = juce::jmin (offset + stepTicks, note.glideLengthTicks))
+            {
+                const auto progress = note.glideLengthTicks > 0 ? static_cast<double> (offset) / note.glideLengthTicks : 1.0;
+                add (glideStart + offset, progress * note.glideSemitones);
+
+                if (offset == note.glideLengthTicks)
+                    break;
+            }
+        }
     }
 }
 
@@ -173,33 +218,13 @@ void PatternPlayback::createMelodyInstrument()
     if (! usesBuiltInInstrument)
         return;
 
-    const auto file = samples[BeatProject::melodyChannel];
-    auto& plugins = edit.getPluginCache();
+    edit.engine.getPluginManager().createBuiltInType<BassPlugin>();    // does nothing if it is known already
+    melodyInstrument = edit.getPluginCache().createNewPlugin (BassPlugin::xmlTypeName, {});
 
-    if (file == juce::File())
-    {
-        // A plain sine that starts quickly and stops with the note.
-        melodyInstrument = plugins.createNewPlugin (te::FourOscPlugin::xmlTypeName, {});
-
-        if (auto* synth = dynamic_cast<te::FourOscPlugin*> (melodyInstrument.get()))
-        {
-            synth->ampAttack->setParameter (0.003f, juce::dontSendNotification);
-            synth->ampDecay->setParameter (0.4f, juce::dontSendNotification);
-            synth->ampSustain->setParameter (70.0f, juce::dontSendNotification);
-            synth->ampRelease->setParameter (0.05f, juce::dontSendNotification);
-        }
-    }
-    else
-    {
-        melodyInstrument = plugins.createNewPlugin (te::SamplerPlugin::xmlTypeName, {});
-
-        if (auto* sampler = dynamic_cast<te::SamplerPlugin*> (melodyInstrument.get()); sampler != nullptr && isReadable (file))
-        {
-            sampler->addSound (file.getFullPathName(), file.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
-            sampler->setSoundParams (0, sampleRootNote, 0, 127);
-            sampler->flushPendingUpdates();
-        }
-    }
+    // Without a sample it plays a sine. With an unreadable one it is silent, as drums are.
+    if (auto* bass = dynamic_cast<BassPlugin*> (melodyInstrument.get()))
+        if (const auto file = samples[BeatProject::melodyChannel]; file != juce::File())
+            bass->loadSample (file, sampleRootNote);
 
     if (melodyInstrument != nullptr)
         track->pluginList.insertPlugin (melodyInstrument, 0, nullptr);
@@ -266,6 +291,7 @@ void PatternPlayback::updateMelodyClip (const std::vector<MelodyNote>& notes, te
                           te::BeatDuration::fromBeats (static_cast<double> (n.lengthTicks) / ticksPerQuarterNote),
                           n.velocity, 0, nullptr);
 
+    addGlides (sequence, notes);
     melodyClipNotes = notes;
 }
 

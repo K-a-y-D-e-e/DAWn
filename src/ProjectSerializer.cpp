@@ -96,6 +96,64 @@ namespace
         return true;
     }
 
+    // In pitch_bend, this value is a full octave up.
+    constexpr int octaveBend = 8192;
+
+    juce::var glideToVar (const MelodyNote& note)
+    {
+        juce::Array<juce::var> bends;
+
+        const auto add = [&bends] (int offset, int value)
+        {
+            auto* object = new juce::DynamicObject();
+            object->setProperty ("offset_ticks", offset);
+            object->setProperty ("value", value);
+            bends.add (juce::var (object));
+        };
+
+        if (note.glideLengthTicks > 0)
+            add (note.glideStartTick, 0);
+
+        add (note.glideStartTick + note.glideLengthTicks, juce::roundToInt (note.glideSemitones * octaveBend / 12.0));
+        return bends;
+    }
+
+    /** Reads one glide: a jump to a new pitch, or a slide from the note's own pitch. */
+    bool readGlide (const juce::var& source, MelodyNote& note)
+    {
+        if (source.isVoid())
+            return true;
+
+        const auto* bends = source.getArray();
+
+        if (bends == nullptr || bends->size() > 2)
+            return false;
+
+        if (bends->isEmpty())
+            return true;
+
+        int start = 0, startValue = 0, end = 0, endValue = 0;
+        const auto read = [] (const juce::var& bend, int& offset, int& value)
+        {
+            return readInt (bend["offset_ticks"], 0, maxMelodyTicks, offset) && readInt (bend["value"], -octaveBend, octaveBend, value);
+        };
+
+        if (! read (bends->getLast(), end, endValue) || ! read (bends->getFirst(), start, startValue)
+             || start > end || (bends->size() == 2 && startValue != 0))
+            return false;
+
+        // Glides are kept in whole semitones.
+        note.glideSemitones = juce::roundToInt (endValue * 12.0 / octaveBend);
+
+        if (note.glideSemitones != 0)
+        {
+            note.glideStartTick = start;
+            note.glideLengthTicks = end - start;
+        }
+
+        return true;
+    }
+
     juce::var melodyToVar (const Melody& melody)
     {
         juce::Array<juce::var> events;
@@ -108,6 +166,10 @@ namespace
             object->setProperty ("duration_ticks", note.lengthTicks);
             object->setProperty ("note", note.note);
             object->setProperty ("velocity", note.velocity);
+
+            if (note.glideSemitones != 0)
+                object->setProperty ("pitch_bend", glideToVar (note));
+
             events.add (juce::var (object));
         }
 
@@ -138,7 +200,8 @@ namespace
                  || ! readInt (event["start_tick"], 0, maxMelodyTicks - 1, note.startTick)
                  || ! readInt (event["duration_ticks"], 1, maxMelodyTicks, note.lengthTicks)
                  || ! readInt (event["note"], 0, 127, note.note)
-                 || ! readInt (event["velocity"], 1, 127, note.velocity))
+                 || ! readInt (event["velocity"], 1, 127, note.velocity)
+                 || ! readGlide (event["pitch_bend"], note))
                 return fail ("The melody has an invalid note.");
 
             melody.notes.push_back (note);

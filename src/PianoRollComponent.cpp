@@ -8,6 +8,9 @@ namespace
     constexpr int resizeHandleWidth = 7;
     constexpr int minimumLength = 30;      // a 1/128 note
 
+    // A combo box id cannot be 0, which stands for "nothing selected".
+    constexpr int glideIdOffset = 100;
+
     int snapDown (int tick, int snap)       { return tick / snap * snap; }
     int snapNearest (int tick, int snap)    { return snapDown (juce::jmax (0, tick) + snap / 2, snap); }
 }
@@ -85,6 +88,10 @@ public:
                 g.drawText (getNoteName (n.note), bounds.withTrimmedLeft (4.0f), juce::Justification::centredLeft, false);
             }
         }
+
+        for (const auto& n : owner.getMelody().notes)
+            if (n.glideSemitones != 0 && n.startTick < owner.getLoopTicks())
+                paintGlide (g, n);
 
         if (owner.playheadTick >= 0)
         {
@@ -199,6 +206,26 @@ public:
 private:
     enum class Drag { none, keyboard, move, resize, erase };
 
+    /** A line from the note to the pitch where it ends up. */
+    void paintGlide (juce::Graphics& g, const MelodyNote& n) const
+    {
+        const int start = n.startTick + n.glideStartTick;
+        const int end = juce::jmin (n.getEndTick(), owner.getLoopTicks());
+
+        if (start >= end)
+            return;
+
+        const auto rowCentre = [] (int note) { return static_cast<float> (noteToY (note)) + static_cast<float> (rowHeight) / 2.0f; };
+        const float target = rowCentre (juce::jlimit (0, numKeys - 1, n.note + n.glideSemitones));
+
+        juce::Path path;
+        path.startNewSubPath (owner.tickToX (start), rowCentre (n.note));
+        path.lineTo (owner.tickToX (juce::jmin (start + n.glideLengthTicks, end)), target);
+        path.lineTo (owner.tickToX (end), target);
+        g.setColour (C::text);
+        g.strokePath (path, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
     MelodyNote* getSelected()
     {
         return owner.selected >= 0 ? &owner.getMelody().notes[static_cast<size_t> (owner.selected)] : nullptr;
@@ -260,6 +287,7 @@ private:
         if (newLength != note->lengthTicks)
         {
             note->lengthTicks = lastLength = newLength;
+            note->setGlide (note->glideSemitones);    // stays in the middle
             owner.changed();
         }
     }
@@ -396,8 +424,28 @@ PianoRollComponent::PianoRollComponent (BeatPattern& patternToEdit)
         addAndMakeVisible (label);
     };
 
+    setUpLabel (glideLabel, "Glide");
     setUpLabel (snapLabel, "Snap");
     setUpLabel (lengthLabel, "Length");
+
+    glide.addItem ("None", glideIdOffset);
+    glide.addSeparator();
+
+    for (int semitones = MelodyNote::maxGlideSemitones; semitones >= -MelodyNote::maxGlideSemitones; --semitones)
+        if (semitones != 0)
+            glide.addItem ((semitones > 0 ? "+" : "") + juce::String (semitones), glideIdOffset + semitones);
+
+    glide.setTitle ("Glide");
+    glide.setTooltip ("Slides the selected note to another pitch, this many semitones away, halfway through the note");
+    glide.onChange = [this]
+    {
+        if (selected < 0)
+            return;
+
+        getMelody().notes[static_cast<size_t> (selected)].setGlide (glide.getSelectedId() - glideIdOffset);
+        changed();
+    };
+    addAndMakeVisible (glide);
 
     // The ids are ticks at PPQ 960.
     snap.addItem ("1/4", 960);
@@ -439,6 +487,7 @@ void PianoRollComponent::setPattern (BeatPattern& patternToEdit)
 {
     pattern = &patternToEdit;
     selected = -1;
+    updateGlideBox();
 
     // A file may have a length that is not offered here.
     const int bars = getMelody().bars;
@@ -497,7 +546,15 @@ void PianoRollComponent::paintTimeLines (juce::Graphics& g, juce::Rectangle<int>
 void PianoRollComponent::select (int noteIndex)
 {
     selected = noteIndex;
+    updateGlideBox();
     repaintNotes();
+}
+
+void PianoRollComponent::updateGlideBox()
+{
+    const auto semitones = selected >= 0 ? getMelody().notes[static_cast<size_t> (selected)].glideSemitones : 0;
+    glide.setSelectedId (glideIdOffset + semitones, juce::dontSendNotification);
+    glide.setEnabled (selected >= 0);
 }
 
 void PianoRollComponent::changed()
@@ -521,7 +578,7 @@ void PianoRollComponent::paint (juce::Graphics& g)
     g.setColour (C::textMuted);
     g.setFont (Studio::Fonts::small());
     g.drawText ("Click to add a note, drag to move it, drag its end to resize, right-click to delete",
-                getLocalBounds().removeFromTop (M::panelHeaderHeight).withTrimmedLeft (170).withRight (snapLabel.getX()),
+                getLocalBounds().removeFromTop (M::panelHeaderHeight).withTrimmedLeft (170).withRight (glideLabel.getX()),
                 juce::Justification::centredLeft, true);
 }
 
@@ -534,6 +591,8 @@ void PianoRollComponent::resized()
     lengthLabel.setBounds (header.removeFromRight (50));
     snap.setBounds (header.removeFromRight (110));
     snapLabel.setBounds (header.removeFromRight (44));
+    glide.setBounds (header.removeFromRight (76));
+    glideLabel.setBounds (header.removeFromRight (44));
 
     velocityLane->setBounds (area.removeFromBottom (velocityHeight).withTrimmedRight (viewport.getScrollBarThickness()));
 

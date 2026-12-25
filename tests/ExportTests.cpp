@@ -171,6 +171,54 @@ public:
             }
         }
 
+        beginTest ("Notes glide to their new pitch, and the next note starts at its own");
+        {
+            // At 125 BPM a tick is 24 samples.
+            auto song = project;
+            song.patterns[0].melody.notes = { { 0, 1920, 36, 100 }, { 1920, 960, 36, 100 }, { 2880, 960, 36, 100 } };
+            song.patterns[0].melody.notes[0].setGlide (12);
+            song.patterns[0].melody.notes[2].setGlide (-5);
+
+            for (const bool useSample : { true, false })
+            {
+                song.channels[BeatProject::melodyChannel].sample
+                    = useSample ? TestHelpers::writeSample (temp.folder.getChildFile ("808.wav"), 0.5f, 6.0, 44100.0, 65.406) : juce::File();
+
+                run (song, master, options (2, 48000.0, false, true));
+                const auto bass = read (temp.folder.getChildFile ("beat - 808 Bass.wav")).left;
+
+                for (const int loop : { 0, 92160 })
+                {
+                    expectWithinAbsoluteError (measureFrequency (bass, loop + 1000, loop + 23000), 65.4, 1.0);
+                    expectWithinAbsoluteError (measureFrequency (bass, loop + 30000, loop + 46000), 130.8, 1.0);
+                    expectWithinAbsoluteError (measureFrequency (bass, loop + 49000, loop + 69000), 65.4, 1.0);
+                    expectWithinAbsoluteError (measureFrequency (bass, loop + 71600, loop + 80500), 65.4, 1.5);
+                    expectWithinAbsoluteError (measureFrequency (bass, loop + 87000, loop + 92160), 49.0, 1.5);
+                }
+
+                // No clicks: between samples, a sine of this level never changes faster than this.
+                float largestStep = 0.0f;
+
+                for (size_t i = 1000; i < 46000; ++i)
+                    largestStep = juce::jmax (largestStep, std::abs (bass[i] - bass[i - 1]));
+
+                expectLessThan (largestStep, 1.1f * peak (bass, 1000, 46000) * static_cast<float> (juce::MathConstants<double>::twoPi * 130.8 / 48000.0));
+            }
+        }
+
+        beginTest ("A held note keeps its pitch when another one starts");
+        {
+            auto song = project;
+            song.channels[BeatProject::melodyChannel].sample = juce::File();
+            song.patterns[0].melody.notes = { { 0, 3840, 36, 100 }, { 1920, 960, 48, 1 } };
+            song.patterns[0].melody.notes[0].glideSemitones = 7;
+
+            run (song, master, options (1, 48000.0, false, true));
+            const auto bass = read (temp.folder.getChildFile ("beat - 808 Bass.wav")).left;
+            expectWithinAbsoluteError (measureFrequency (bass, 1000, 46000), 98.0, 1.0);
+            expectWithinAbsoluteError (measureFrequency (bass, 73000, 91000), 98.0, 1.0);
+        }
+
         beginTest ("A song plays its patterns where the playlist has them");
         {
             auto song = project;
