@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
 #include "DockPlaceholder.h"
+#include "StepEditorComponent.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
 #include "ProjectSerializer.h"
@@ -86,7 +87,7 @@ namespace
     {
     public:
         MainComponent (EngineHost& host, DrumPattern& patternToEdit)
-            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit)
+            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit), stepEditor (patternToEdit)
         {
             if (auto* edit = host.getEdit())
                 playback = std::make_unique<PatternPlayback> (*edit);
@@ -96,6 +97,12 @@ namespace
             channelRack.onPanChange = [this] (int lane, double pan) { if (playback) playback->setLanePan (lane, (float) pan); };
             channelRack.onMuteChange = [this] (int lane, bool on) { if (playback) playback->setLaneMuted (lane, on); };
             channelRack.onSoloChange = [this] (int lane, bool on) { if (playback) playback->setLaneSoloed (lane, on); };
+
+            channelRack.onLaneSelected = [this] (int lane) { stepEditor.setLane (lane); };
+            channelRack.selectLane (0);
+
+            stepEditor.getStepColumn = [this] (int step) { return channelRack.getStepColumn (step); };
+            stepEditor.onChange = [this] { channelRack.refresh(); };
 
             applyButton.onClick = [this] { applyPattern(); };
             playButton.onClick = [this] { engineHost.startTransport(); };
@@ -132,26 +139,26 @@ namespace
 
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
-                     &engineBadge, &channelRack, &splitter, &dock, &statusLabel,
+                     &engineBadge, &channelRack, &splitter, &stepEditor, &dock, &statusLabel,
                      &applyButton, &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
 
-            splitter.setTitle ("Resize Channel Rack and dock");
+            splitter.setTitle ("Resize Channel Rack");
 
             showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
 
-            // Workspace: Channel Rack, splitter, dock.
+            // Workspace: Channel Rack, splitter, then the step editor and dock together.
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (52));
             workspace.setItemLayout (1, M::splitterHeight, M::splitterHeight, M::splitterHeight);
-            workspace.setItemLayout (2, 110, -1.0, -1.0);
+            workspace.setItemLayout (2, StepEditorComponent::preferredHeight + 80, -1.0, -1.0);
 
             saveButton.onClick = [this] { chooseProjectFileToSave(); };
             loadButton.onClick = [this] { chooseProjectFileToOpen(); };
 
-            setSize (1200, 660);
+            setSize (1200, 700);
             startTimerHz (30);   // reflects the transport in the UI; schedules no audio
         }
 
@@ -218,9 +225,13 @@ namespace
 
             statusLabel.setBounds (area.removeFromBottom (M::statusHeight).reduced (M::padding, 0));
 
-            juce::Component* items[] { &channelRack, &splitter, &dock };
+            juce::Component* items[] { &channelRack, &splitter, nullptr };
             workspace.layOutComponents (items, 3, area.getX(), area.getY(), area.getWidth(), area.getHeight(),
                                         true, true);
+
+            area.setTop (splitter.getBottom());
+            stepEditor.setBounds (area.removeFromTop (StepEditorComponent::preferredHeight));   // follows the pad columns
+            dock.setBounds (area);
 
             // Pattern actions live in the Channel Rack header.
             auto actions = channelRack.getBounds().removeFromTop (M::panelHeaderHeight).reduced (M::gap, 3);
@@ -374,6 +385,7 @@ namespace
 
             pattern = project.pattern;
             channelRack.refresh();
+            stepEditor.refresh();
             tempo.setValue (project.tempoBpm);
 
             for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
@@ -438,6 +450,7 @@ namespace
         juce::TooltipWindow tooltips { this };
         juce::Label titleLabel, projectLabel;
         ChannelRackComponent channelRack;
+        StepEditorComponent stepEditor;
         juce::StretchableLayoutManager workspace;
         juce::StretchableLayoutResizerBar splitter { &workspace, 1, false };
         DockPlaceholder dock;
@@ -454,7 +467,7 @@ namespace
         {
             setContentOwned (new MainComponent (host, pattern), true);
             setResizable (true, false);
-            setResizeLimits (960, 500, 10000, 10000);
+            setResizeLimits (960, 560, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

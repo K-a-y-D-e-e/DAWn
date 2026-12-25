@@ -16,6 +16,8 @@ public:
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
             setUpLane (lane);
+
+        refresh();
     }
 
     /** Height of the panel with rows of the given height. */
@@ -27,6 +29,8 @@ public:
     }
 
     std::function<void (int lane)> onLoadSample;
+    std::function<void (int lane)> onLaneSelected;
+    std::function<void()> onPatternChange;
     std::function<void (int lane, double volumeDb)> onVolumeChange;
     std::function<void (int lane, double pan)> onPanChange;
     std::function<void (int lane, bool muted)> onMuteChange;
@@ -68,9 +72,41 @@ public:
     void refresh()
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+        {
             for (int step = 0; step < DrumPattern::numSteps; ++step)
-                padAt (lane, step).setToggleState (pattern.getStep (lane, step).enabled,
-                                                   juce::dontSendNotification);
+            {
+                const auto& s = pattern.getStep (lane, step);
+                auto& pad = padAt (lane, step);
+                pad.setToggleState (s.enabled, juce::dontSendNotification);
+
+                if (pad.getProperties().set (Studio::Properties::velocity, s.velocity))
+                    pad.repaint();
+            }
+        }
+    }
+
+    /** Marks the lane shown in the step editor. */
+    void selectLane (int lane)
+    {
+        for (int i = 0; i < DrumPattern::numLanes; ++i)
+            strip (i).name.setColour (juce::Label::textColourId, i == lane ? Studio::Colours::accent
+                                                                           : Studio::Colours::text);
+
+        if (onLaneSelected) onLaneSelected (lane);
+    }
+
+    /** The horizontal extent of a step's pads. */
+    juce::Range<int> getStepColumn (int step) const
+    {
+        const auto bounds = pads[static_cast<size_t> (step)].getBounds();
+        return { bounds.getX(), bounds.getRight() };
+    }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            if (rowBounds (lane).contains (event.getPosition()))
+                selectLane (lane);
     }
 
     /** Highlights the step playing in one lane, or none for -1. Repaints only on change. */
@@ -188,6 +224,7 @@ private:
 
         s.name.setText (laneName, juce::dontSendNotification);
         s.name.setFont (Studio::Fonts::heading());
+        s.name.setInterceptsMouseClicks (false, false);   // a click selects the lane
         addAndMakeVisible (s.name);
 
         setUpToggle (s.mute, "Mute " + laneName, Studio::Colours::mute);
@@ -226,10 +263,12 @@ private:
             pad.setTitle (laneName + " step " + juce::String (step + 1));
             pad.getProperties().set (Studio::Properties::stepBeat, step / 4);
             pad.setClickingTogglesState (true);
-            pad.setToggleState (pattern.getStep (lane, step).enabled, juce::dontSendNotification);
             pad.onClick = [this, lane, step]
             {
                 pattern.setEnabled (lane, step, padAt (lane, step).getToggleState());
+                refresh();
+                selectLane (lane);
+                if (onPatternChange) onPatternChange();
             };
 
             addAndMakeVisible (pad);

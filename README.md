@@ -25,6 +25,7 @@ Implemented in Milestone 2:
 - Step enable/disable
 - Per-step velocity
 - Swing and micro-timing
+- Step editor for the velocity and timing of each step, and swing
 - JSON save/load of the whole beat: pattern, tempo, sample references and mixer settings
 - WAV sample loading
 - Tracktion Engine clip generation
@@ -32,8 +33,6 @@ Implemented in Milestone 2:
 - Looping playback
 - Duplicate clip prevention
 - Tempo-aware pattern reapplication
-
-Velocity, swing and micro-timing are applied during playback and stored in pattern files. The UI has no controls to edit them yet.
 
 ### M2 Known Limitations
 

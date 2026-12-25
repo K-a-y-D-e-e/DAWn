@@ -60,6 +60,13 @@ public:
         mutableStep (lane, step).velocity = velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity);
     }
 
+    /** Limited to less than one step either way, as in saved files. */
+    void setMicroOffsetTicks (int lane, int step, int ticks)
+    {
+        const int limit = stepLengthTicks - 1;
+        mutableStep (lane, step).microOffsetTicks = ticks < -limit ? -limit : (ticks > limit ? limit : ticks);
+    }
+
 private:
     static std::size_t index (int i)                      { return static_cast<std::size_t> (i); }
     Step& mutableStep (int lane, int step)                { return lanes[index (lane)].steps[index (step)]; }

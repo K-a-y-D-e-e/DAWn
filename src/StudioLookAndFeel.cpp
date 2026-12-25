@@ -108,7 +108,10 @@ void StudioLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b
                                 : (static_cast<int> (*beat) % 2 == 0 ? C::padBeatA : C::padBeatB);
 
     if (isOn)
-        fill = onColour;
+    {
+        const auto velocity = static_cast<float> (properties.getWithDefault (Studio::Properties::velocity, 127));
+        fill = fill.interpolatedWith (onColour, 0.35f + 0.65f * velocity / 127.0f);
+    }
 
     if (isDown)
         fill = fill.darker (0.3f);
@@ -174,7 +177,7 @@ void StudioLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w
     const float angle = startAngle + position * (endAngle - startAngle);
 
     // Bipolar controls such as pan draw their arc from the middle.
-    const bool bipolar = slider.getMinimum() < 0.0 && slider.getMaximum() == -slider.getMinimum();
+    const bool bipolar = slider.getMinimum() < 0.0 && juce::exactlyEqual (slider.getMaximum(), -slider.getMinimum());
     const float origin = bipolar ? (startAngle + endAngle) * 0.5f : startAngle;
 
     const auto arc = [&] (float from, float to, juce::Colour colour)
@@ -204,6 +207,47 @@ void StudioLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w
     {
         g.setColour (C::textMuted);
         g.drawEllipse (cap.expanded (1.5f), M::borderThickness);
+    }
+}
+
+void StudioLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
+                                          float position, float minPosition, float maxPosition,
+                                          juce::Slider::SliderStyle style, juce::Slider& slider)
+{
+    if (! slider.isBar())
+    {
+        LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, position, minPosition, maxPosition, style, slider);
+        return;
+    }
+
+    const auto area = juce::Rectangle<int> (x, y, width, height).toFloat();
+    Studio::drawSurface (g, slider.getLocalBounds().toFloat(), C::canvas);
+
+    const bool bipolar = slider.getMinimum() < 0.0 && juce::exactlyEqual (slider.getMaximum(), -slider.getMinimum());
+
+    if (slider.isEnabled())
+    {
+        const float origin = bipolar ? area.getCentreY() : area.getBottom();
+        const auto bar = slider.isHorizontal()
+            ? area.withRight (position)
+            : area.withTop (juce::jmin (origin, position) - 1.0f).withBottom (juce::jmax (origin, position) + 1.0f)
+                  .getIntersection (area);
+
+        g.setColour (slider.findColour (juce::Slider::trackColourId)
+                         .withMultipliedAlpha (slider.isMouseOverOrDragging() ? 1.0f : 0.8f));
+        g.fillRect (bar.reduced (1.0f, 0.0f));
+    }
+
+    if (bipolar)
+    {
+        g.setColour (C::textMuted.withAlpha (0.5f));
+        g.fillRect (area.withSizeKeepingCentre (area.getWidth(), 1.0f));
+    }
+
+    if (slider.hasKeyboardFocus (true))
+    {
+        g.setColour (C::textMuted);
+        g.drawRoundedRectangle (slider.getLocalBounds().toFloat().reduced (1.0f), M::cornerRadius, M::borderThickness);
     }
 }
 
