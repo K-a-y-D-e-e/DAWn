@@ -119,14 +119,15 @@ public:
             expect (load ("[]") == MelodyNote { 0, 960, 36, 100 });
         }
 
-        beginTest ("Files from before the piano channel can be opened");
+        beginTest ("Files from before the piano and melody channels can be opened");
         {
             auto json = juce::JSON::parse (ProjectSerializer::toJson (original, projectFile));
             json["patterns"][0].getDynamicObject()->removeProperty ("piano");
-            json["channels"].getArray()->remove (BeatProject::pianoChannel);
+            json["patterns"][0].getDynamicObject()->removeProperty ("lead");
+            json["channels"].getArray()->removeRange (BeatProject::pianoChannel, 2);
             BeatProject loaded;
             expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, loaded));
-            expect (loaded.patterns[0].piano.empty());
+            expect (loaded.patterns[0].piano.empty() && loaded.patterns[0].lead.empty());
             expect (loaded.patterns[0].melody == original.patterns[0].melody);
             expectEquals (loaded.channels[BeatProject::pianoChannel].volumeDb, 0.0);
         }
@@ -196,6 +197,7 @@ private:
         p.patterns[0].melody.bars = 4;
         p.patterns[0].melody.notes = { { 0, 960, 36, 100 }, { 15359, 1, 127, 1 } };
         p.patterns[0].melody.notes[0].setGlide (-7);
+        p.patterns[0].lead = { { 240, 480, 72, 90 }, { 720, 240, 75, 70 } };
         p.patterns[0].piano = { { 480, 960, 60, 80 }, { 480, 960, 63, 75 } };
         p.patterns.push_back ({ "Hook", {}, { 2, { { 0, 240, 40, 90 } } } });
         p.patterns[1].drums.setStep (2, 2, { true, 77, 0 });
@@ -214,6 +216,7 @@ private:
         p.channels[2].effects = { plugin, plugin };
         p.channels[2].effects[1].bypassed = true;
         p.channels[BeatProject::melodyChannel].instrument = plugin;
+        p.channels[BeatProject::leadChannel] = { missing, -9.0, 0.25, false, false, {}, plugin };
         p.channels[BeatProject::pianoChannel] = { {}, 2.0, -0.5, false, true, { plugin }, plugin };
         p.masterEffects = { plugin };
         return p;
@@ -254,6 +257,7 @@ private:
             expectEquals (PatternSerializer::toJson (a.patterns[i].drums), PatternSerializer::toJson (b.patterns[i].drums));
             expect (a.patterns[i].melody == b.patterns[i].melody);
             expect (a.patterns[i].piano == b.patterns[i].piano);
+            expect (a.patterns[i].lead == b.patterns[i].lead);
         }
 
         for (size_t i = 0; i < a.channels.size(); ++i)

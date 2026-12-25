@@ -232,6 +232,11 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
         "events": [
           { "type": "note", "start_tick": 0, "duration_ticks": 960, "note": 60, "velocity": 80 }
         ]
+      },
+      "lead": {
+        "events": [
+          { "type": "note", "start_tick": 480, "duration_ticks": 480, "note": 67, "velocity": 90 }
+        ]
       }
     }
   ],
@@ -242,12 +247,12 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
 ```
 
 - `effects` and `master_effects` have up to 8 plugins each, in the order that the sound passes
-  through them. `state` is what the plugin saved, in JUCE's base 64 format. The `bass` and `piano`
-  channels can also have an `instrument`, which is a plugin or `null`.
+  through them. `state` is what the plugin saved, in JUCE's base 64 format. The `bass`, `piano`
+  and `lead` channels can also have an `instrument`, which is a plugin or `null`.
 - A plugin is matched by `format`, `name` and `unique_id` with the plugins that the user has
   scanned. `file` only decides between copies, and is never opened because a project names it.
   A plugin that is not found is kept in the project.
-- `patterns` has 1-99 entries. Each has a name, `drums`, a `melody` and a `piano`.
+- `patterns` has 1-99 entries. Each has a name, `drums`, a `melody`, a `piano` and a `lead`.
 - `drums` is a complete step-pattern document, shortened here.
 - `playlist` may be empty. `pattern` is an index into `patterns`, `track` is 0-7 and
   `start_bar` is 0-255, in bars of 3840 ticks. Tracks only affect the layout.
@@ -256,16 +261,18 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
   the project and its samples can be moved. It is left out across different drives.
 - `tempo_bpm` is 20-300, `volume_db` is -60 to 6 and `pan` is -1 to 1.
 - `master_volume_db` is -60 to 6. It is -3 if left out.
-- `channels` holds the four drum lanes, `bass`, which plays the melody, and `piano`. Without a
+- `channels` holds the four drum lanes, `bass`, which plays `melody`, `piano` and `lead`. Without a
   sample, `bass` uses a built-in sine synth. Its sample sounds at its own pitch on note 36.
   Without a sample, `piano` uses the grand piano in `instruments/`. Its sample sounds at its own pitch on note 60.
-- `melody` holds the piano roll. `bars` is 1-8: how many times the drums play before the
+  Without a sample, `lead` uses a built-in bell. Its sample sounds at its own pitch on note 60 as well.
+- `melody` holds the notes of the bass. It got its name when that was the only channel with notes. `bars` is 1-8: how many times the drums play before the
   pattern loops. Events have the same fields as in the MIDI schema above. It may be left out.
   `pitch_bend` may hold one glide: a single entry jumps to a new pitch, and two entries, of which
   the first has the value 0, slide to it. A value of 8192 is 12 semitones up, and glides are
   kept in whole semitones.
-- `piano` holds the notes of the piano channel, as `events` like those of the melody, over the
-  same bars. It and the `piano` channel may be left out, as in files from before they existed.
+- `piano` and `lead` hold the notes of the piano channel and of the one that the app calls Melody,
+  as `events` like those of `melody`, over the same bars. They and their channels may be left out,
+  as in files from before they existed.
 - A plain step-pattern file can also be opened. It replaces only the drums of the
   selected pattern.
 - Version 1 files had a single `pattern` and `melody` at the top level. They can still be opened.
@@ -291,8 +298,9 @@ which web pages cannot send, so that a page in a browser cannot use the service.
 ```
 
 - `prompt` has 1-2000 characters.
-- `engine` is `builtin` for genre rules, or `model` for drums from the trained drum model. Both work
-  offline. In the answer, `engine` is `builtin` if the model has not learned the genre.
+- `engine` is `builtin` for genre rules, or `model` for the trained models, which play the drums
+  and write a melody. Both work offline. In the answer, `engine` says who played the drums: it is
+  `builtin` if the drum model has not learned the genre. Only `model` writes a melody, in `lead`.
 - `seed` may be left out. An engine gives the same beat for the same prompt and seed.
 
 ```json

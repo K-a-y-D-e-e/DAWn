@@ -444,7 +444,7 @@ PianoRollComponent::PianoRollComponent (BeatPattern& patternToEdit)
         const auto name = BeatProject::getChannelName (buttonChannel);
         button.setButtonText (name);
         button.setTitle ("Edit " + name);
-        button.setTooltip ("Edit the notes of " + name + ". Those of the other channel stay visible in grey.");
+        button.setTooltip ("Edit the notes of " + name + ". Those of the other channels stay visible in grey.");
         button.setClickingTogglesState (true);
         button.setRadioGroupId (1);
         button.setToggleState (buttonChannel == channel, juce::dontSendNotification);
@@ -531,7 +531,7 @@ void PianoRollComponent::setChannel (int newChannel)
 
     channel = newChannel;
     channelButtons[static_cast<size_t> (channel - BeatProject::melodyChannel)].setToggleState (true, juce::dontSendNotification);
-    glide.setVisible (channel == BeatProject::melodyChannel);    // a piano cannot slide
+    glide.setVisible (channel != BeatProject::pianoChannel);    // a piano cannot slide
     glideLabel.setVisible (glide.isVisible());
     select (-1);
     showUsualRange();
@@ -543,7 +543,7 @@ void PianoRollComponent::setChannel (int newChannel)
 
 void PianoRollComponent::showUsualRange()
 {
-    const int middle = channel == BeatProject::pianoChannel ? 62 : 40;
+    const int middle = channel == BeatProject::melodyChannel ? 40 : channel == BeatProject::pianoChannel ? 62 : 68;
     viewport.setViewPosition (0, Grid::noteToY (middle) - viewport.getHeight() / 2);
 }
 

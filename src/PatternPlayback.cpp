@@ -255,10 +255,15 @@ void PatternPlayback::createInstrument (int channel)
         manager.createBuiltInType<BassPlugin>();
         player.instrument = edit.getPluginCache().createNewPlugin (BassPlugin::xmlTypeName, {});
 
-        // Without a sample it plays a sine. With an unreadable one it is silent, as drums are.
-        if (auto* bass = dynamic_cast<BassPlugin*> (player.instrument.get()))
+        // Without a sample it plays its own sound. With an unreadable one it is silent, as drums are.
+        if (auto* synth = dynamic_cast<BassPlugin*> (player.instrument.get()))
+        {
+            if (channel == BeatProject::leadChannel)
+                synth->setSound (BassPlugin::Sound::bell);
+
             if (const auto file = getSample (channel); file != juce::File())
-                bass->loadSample (file, channel == BeatProject::pianoChannel ? pianoSampleRootNote : sampleRootNote);
+                synth->loadSample (file, channel == BeatProject::melodyChannel ? sampleRootNote : pianoSampleRootNote);
+        }
     }
 
     if (player.instrument != nullptr)

@@ -25,6 +25,8 @@ class Style:
     bass_rhythms: tuple[str, ...] = ()  # empty: the bass follows the kick
     glide_chance: float = 0.0
     sustained: bool = True  # notes ring until the next one, as an 808 does
+    melody_notes: int = 14  # in the four bars of a verse
+    melody_on_eighths: bool = True
     drummer_style: str | None = None  # what the drum model calls it, if it has learned it
     titles: tuple[str, ...] = field(default=("Night Drive", "Low Light", "City Glass", "After Hours"))
 

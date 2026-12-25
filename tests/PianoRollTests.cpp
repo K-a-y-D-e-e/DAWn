@@ -114,6 +114,10 @@ public:
 
             if (! pattern.piano.empty())
                 expectEquals (pattern.piano[0].note, 36);
+
+            pianoRoll.setChannel (BeatProject::leadChannel);
+            click (*grid, { 100.0f, (127.5f - 72.0f) * static_cast<float> (grid->getHeight()) / 128.0f });
+            expect (pattern.piano.size() == 1 && pattern.lead.size() == 1);
         }
     }
 

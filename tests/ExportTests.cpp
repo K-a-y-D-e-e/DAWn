@@ -295,6 +295,33 @@ public:
             expectWithinAbsoluteError (measureFrequency (read (master).left, 1000, 60000), 523.3, 2.0);
         }
 
+        beginTest ("The melody plays its own notes beside the bass, on its own stem");
+        {
+            auto song = project;
+            song.channels[BeatProject::melodyChannel].sample = juce::File();
+            song.patterns[0].melody.notes = { { 0, 3840, 36, 100 } };
+            song.patterns[0].lead = { { 960, 960, 60, 100 }, { 2880, 480, 67, 100 } };
+
+            for (const bool useSample : { true, false })
+            {
+                // Recorded at C5, where it has to come out unchanged.
+                song.channels[BeatProject::leadChannel].sample
+                    = useSample ? TestHelpers::writeSample (temp.folder.getChildFile ("bell.wav"), 0.5f, 3.0, 48000.0, 261.63) : juce::File();
+
+                run (song, master, options (1, 48000.0, false, true));
+                const auto melody = read (temp.folder.getChildFile ("beat - Melody.wav")).left;
+                expectLessThan (peak (melody, 0, 23039), 0.001f);
+                expectGreaterThan (peak (melody, 23040, 23520), 0.02f);
+                expectLessThan (peak (melody, 58000, 69000), 0.001f);
+
+                // Late in the note, when the bell has lost its overtones.
+                expectWithinAbsoluteError (measureFrequency (melody, 38000, 46000), 261.6, 3.0);
+
+                const auto bass = read (temp.folder.getChildFile ("beat - 808 Bass.wav")).left;
+                expectWithinAbsoluteError (measureFrequency (bass, 1000, 91000), 65.4, 1.0);
+            }
+        }
+
         beginTest ("A song plays its patterns where the playlist has them");
         {
             auto song = project;

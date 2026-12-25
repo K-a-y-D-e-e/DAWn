@@ -221,6 +221,10 @@ namespace
         auto* piano = new juce::DynamicObject();
         piano->setProperty ("events", notesToVar (pattern.piano));
         object->setProperty ("piano", juce::var (piano));
+
+        auto* lead = new juce::DynamicObject();
+        lead->setProperty ("events", notesToVar (pattern.lead));
+        object->setProperty ("lead", juce::var (lead));
         return juce::var (object);
     }
 
@@ -248,9 +252,13 @@ namespace
             if (const auto result = readMelody (item["melody"], pattern.melody); result.failed())
                 return result;
 
-            // Files from before the piano channel do not have it.
+            // Files from before the piano and lead channels do not have them.
             if (const auto& piano = item["piano"]; ! piano.isVoid())
                 if (const auto result = readNotes (piano, "piano", pattern.piano); result.failed())
+                    return result;
+
+            if (const auto& lead = item["lead"]; ! lead.isVoid())
+                if (const auto result = readNotes (lead, "lead", pattern.lead); result.failed())
                     return result;
 
             patterns.push_back (std::move (pattern));

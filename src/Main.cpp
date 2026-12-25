@@ -238,7 +238,7 @@ namespace
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
-                                        ChannelRackComponent::getHeightForLaneHeight (44));
+                                        ChannelRackComponent::getHeightForLaneHeight (38));
             workspace.setItemLayout (1, M::splitterHeight, M::splitterHeight, M::splitterHeight);
             workspace.setItemLayout (2, StepEditorComponent::preferredHeight + 150, -1.0, -1.0);
 
@@ -1019,7 +1019,7 @@ namespace
         {
             setContentOwned (new MainComponent (host), true);
             setResizable (true, false);
-            setResizeLimits (960, 680, 10000, 10000);
+            setResizeLimits (1040, 720, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

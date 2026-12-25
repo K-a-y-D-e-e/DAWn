@@ -248,7 +248,7 @@ private:
         g.setFont (Studio::Fonts::small());
         g.drawText (pattern.name, nameArea, juce::Justification::centredLeft, true);
 
-        // A row for each drum lane, or the notes if there are no drums.
+        // A row for each drum lane, and one for the notes.
         const auto sequence = Sequence::fromPattern (pattern);
         const auto loopTicks = static_cast<float> (juce::jmax (1, sequence.lengthTicks));
         const float rowHeight = inner.getHeight() / static_cast<float> (DrumPattern::numLanes + 1);
@@ -259,10 +259,11 @@ private:
                 g.fillRect (inner.getX() + inner.getWidth() * static_cast<float> (hit.tick) / loopTicks,
                             inner.getY() + rowHeight * static_cast<float> (lane), 1.5f, rowHeight - 0.5f);
 
-        for (const auto& note : sequence.notes)
-            g.fillRect (inner.getX() + inner.getWidth() * static_cast<float> (note.startTick) / loopTicks,
-                        inner.getBottom() - rowHeight,
-                        juce::jmax (1.5f, inner.getWidth() * static_cast<float> (note.lengthTicks) / loopTicks - 0.5f), rowHeight - 0.5f);
+        for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+            for (const auto& note : sequence.getNotes (channel))
+                g.fillRect (inner.getX() + inner.getWidth() * static_cast<float> (note.startTick) / loopTicks,
+                            inner.getBottom() - rowHeight,
+                            juce::jmax (1.5f, inner.getWidth() * static_cast<float> (note.lengthTicks) / loopTicks - 0.5f), rowHeight - 0.5f);
     }
 
     PlaylistComponent& owner;

@@ -5,8 +5,9 @@ import pytest
 from ai_backend.builtin_planner import find_key, plan_beat
 from ai_backend.drummer import load_drummer
 from ai_backend.errors import BackendError
+from ai_backend.melodist import load_melodist
 from ai_backend.models import BAR_TICKS, LANE_NOTES, STEP_TICKS
-from ai_backend.plan import BassNote, BeatPlan, PatternPlan, Section
+from ai_backend.plan import BassNote, BeatPlan, MelodyNote, PatternPlan, Section
 from ai_backend.render import render_beat
 from ai_backend.styles import STYLES
 
@@ -27,6 +28,10 @@ def make_plan(**changes) -> BeatPlan:
 
 def bass_note(step=0, length=4, note=36, glide_to=None) -> BassNote:
     return BassNote(step=step, length=length, note=note, accent=False, glide_to=glide_to)
+
+
+def melody_note(step=0, length=2, note=72) -> MelodyNote:
+    return MelodyNote(step=step, length=length, note=note, accent=False)
 
 
 @pytest.mark.parametrize("style", STYLES, ids=lambda style: style.name)
@@ -196,3 +201,65 @@ def test_trap_keeps_its_backbeat_and_is_humanized():
         assert kick.enabled[0] and snare.enabled[8]
         # Its training loops are exactly on the grid, so the timing is added afterwards.
         assert any(closed_hat.micro_offsets_ticks)
+
+
+def test_the_model_writes_a_melody_that_fits():
+    clashes = downbeats = 0
+
+    for seed in SEEDS:
+        plan = plan_beat("trap in C minor", seed, load_drummer(), load_melodist())
+        assert plan == plan_beat("trap in C minor", seed, load_drummer(), load_melodist())
+        intro, verse_a, verse_b, hook_a, _ = plan.patterns
+        assert intro.melody == verse_a.melody != hook_a.melody
+
+        # The second half answers the first in the same rhythm, and ends in its own way.
+        assert [n.step for n in verse_a.melody if n.step < 24] == [n.step for n in verse_b.melody if n.step < 24]
+
+        for pattern in plan.patterns:
+            roots = {note.step // 16: note.note for note in pattern.bass if note.step % 16 == 0}
+            end = 0
+
+            for note in pattern.melody:
+                assert note.step >= end, "notes must not overlap"
+                end = note.step + note.length
+                assert end <= 2 * 16
+                assert note.note % 12 in SCALE["minor"]
+                assert note.step % 2 == 0
+                assert 47 <= note.note <= 90
+
+                if note.step % 16 == 0:
+                    downbeats += 1
+                    clashes += (note.note - roots[note.step // 16]) % 12 not in (0, 3, 4, 7)
+
+    assert clashes < 0.2 * downbeats
+
+
+def test_the_melody_is_rendered_above_the_bass():
+    beat = render_beat(plan_beat("trap in C minor", 3, load_drummer(), load_melodist()), "model", 3)
+
+    for pattern in beat.patterns:
+        assert pattern.lead.events
+        end = 0
+        for event in pattern.lead.events:
+            assert event.start_tick >= end
+            end = event.start_tick + event.duration_ticks
+        assert end <= pattern.melody.bars * BAR_TICKS
+
+
+@pytest.mark.parametrize("prompt", ["trap, no melody", "trap drums only"])
+def test_a_melody_can_be_left_out(prompt):
+    assert not any(pattern.melody for pattern in plan_beat(prompt, 1, None, load_melodist()).patterns)
+
+
+def test_every_style_and_mode_gets_a_melody():
+    for style in STYLES:
+        for mode in ("minor", "major", "dorian", "phrygian"):
+            plan = plan_beat(f"{style.words[0]} in D {mode}", 1, None, load_melodist())
+            assert all(len(pattern.melody) >= 2 for pattern in plan.patterns), (style.name, mode)
+
+
+def test_melody_notes_out_of_range_are_repaired():
+    notes = [melody_note(step=-1), melody_note(step=2, note=200, length=99), melody_note(step=4, note=1)]
+    events = render_beat(make_plan(melody=notes), "builtin", 0).patterns[0].lead.events
+    assert [event.note for event in events] == [96, 48]
+    assert events[0].start_tick + events[0].duration_ticks <= events[1].start_tick

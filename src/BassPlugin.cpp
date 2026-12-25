@@ -11,8 +11,12 @@ namespace
     constexpr double sineAttackSeconds = 0.003, sineDecaySeconds = 0.075, sineReleaseSeconds = 0.05;
     constexpr float sineSustain = 0.7f;
 
+    // The bell is one sine that bends another. It starts bright, and fades like a plucked string.
+    constexpr double bellRatio = 4.0, bellBrightness = 1.6, bellBrightSeconds = 0.18, bellDecaySeconds = 0.9, bellReleaseSeconds = 0.2;
+    constexpr float bellLevel = 0.6f;
+
     // The level at the lowest velocity, compared with the highest.
-    constexpr float sineVelocityRangeDb = -40.0f, sampleVelocityRangeDb = -20.0f;
+    constexpr float sineVelocityRangeDb = -40.0f, bellVelocityRangeDb = -20.0f, sampleVelocityRangeDb = -20.0f;
 
     // A sample has its own shape, and only needs a short fade when the note ends early.
     constexpr double sampleReleaseSeconds = 0.005;
@@ -87,7 +91,7 @@ void BassPlugin::startNote (int note, float velocity)
     voice->order = ++numStarted;
     voice->bend = voice->targetBend = wheelSemitones;
     hasWheelMoved = false;
-    voice->gain = juce::Decibels::decibelsToGain ((usesSample ? sampleVelocityRangeDb : sineVelocityRangeDb) * (1.0f - velocity));
+    voice->gain = juce::Decibels::decibelsToGain ((usesSample ? sampleVelocityRangeDb : sound == Sound::bell ? bellVelocityRangeDb : sineVelocityRangeDb) * (1.0f - velocity));
     voice->increment = usesSample ? std::exp2 ((note - sampleRootNote) / 12.0) * sampleFileRate / sampleRate
                                   : juce::MidiMessage::getMidiNoteInHertz (note) / sampleRate;
 }
@@ -181,13 +185,16 @@ float BassPlugin::getEnvelope (const Voice& voice) const
     if (voice.heldFor < sineAttackSeconds)
         return static_cast<float> (voice.heldFor / sineAttackSeconds);
 
+    if (sound == Sound::bell)
+        return static_cast<float> (std::exp ((sineAttackSeconds - voice.heldFor) / bellDecaySeconds));
+
     return sineSustain + (1.0f - sineSustain) * static_cast<float> (std::exp ((sineAttackSeconds - voice.heldFor) / sineDecaySeconds));
 }
 
 void BassPlugin::renderVoice (Voice& voice, juce::AudioBuffer<float>& buffer, int start, int numSamples) const
 {
     const double seconds = 1.0 / sampleRate;
-    const double releaseStep = seconds / (usesSample ? sampleReleaseSeconds : sineReleaseSeconds);
+    const double releaseStep = seconds / (usesSample ? sampleReleaseSeconds : sound == Sound::bell ? bellReleaseSeconds : sineReleaseSeconds);
     const double smoothing = 1.0 - std::exp (-seconds / bendSmoothingSeconds);
     const int numOutputs = juce::jmin (2, buffer.getNumChannels());
     double ratio = std::exp2 (voice.bend / 12.0);
@@ -229,7 +236,10 @@ void BassPlugin::renderVoice (Voice& voice, juce::AudioBuffer<float>& buffer, in
         }
         else
         {
-            const auto value = gain * static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * voice.position));
+            const double phase = juce::MathConstants<double>::twoPi * voice.position;
+            const auto value = sound == Sound::bell
+                                 ? bellLevel * gain * static_cast<float> (std::sin (phase + bellBrightness * voice.gain * std::exp (-voice.heldFor / bellBrightSeconds) * std::sin (bellRatio * phase)))
+                                 : gain * static_cast<float> (std::sin (phase));
 
             for (int channel = 0; channel < numOutputs; ++channel)
                 buffer.addSample (channel, i, value);

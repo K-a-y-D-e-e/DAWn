@@ -34,7 +34,7 @@ struct BeatPattern
     juce::String name { "Pattern 1" };
     DrumPattern drums;
     Melody melody;                      // the bass, and the length of the loop
-    std::vector<MelodyNote> piano {};   // over the same loop
+    std::vector<MelodyNote> piano {}, lead {};    // over the same loop
 
     /** One loop: the melody's length, with the drums repeated underneath. */
     int getLengthTicks() const    { return melody.bars * drums.getLengthTicks(); }
@@ -50,7 +50,7 @@ struct BeatPattern
                 if (step.enabled)
                     return false;
 
-        return melody.notes.empty() && piano.empty();
+        return melody.notes.empty() && piano.empty() && lead.empty();
     }
 };
 
@@ -77,7 +77,8 @@ struct BeatProject
     // One channel for each drum lane, then the ones that play notes.
     static constexpr int melodyChannel = DrumPattern::numLanes;
     static constexpr int pianoChannel = melodyChannel + 1;
-    static constexpr int numChannels = pianoChannel + 1;
+    static constexpr int leadChannel = pianoChannel + 1;
+    static constexpr int numChannels = leadChannel + 1;
 
     static constexpr bool playsNotes (int channel)    { return channel >= melodyChannel && channel < numChannels; }
 
@@ -85,13 +86,13 @@ struct BeatProject
 
     static juce::String getChannelName (int channel)
     {
-        return channel == melodyChannel ? "808 Bass" : channel == pianoChannel ? "Piano" : DrumPattern().getLane (channel).name;
+        return channel == melodyChannel ? "808 Bass" : channel == pianoChannel ? "Piano" : channel == leadChannel ? "Melody" : DrumPattern().getLane (channel).name;
     }
 
-    /** As used in saved files. */
+    /** As used in saved files, where "melody" has always meant the bass. */
     static juce::String getChannelId (int channel)
     {
-        return channel == melodyChannel ? "bass" : channel == pianoChannel ? "piano" : DrumPattern().getLane (channel).id;
+        return channel == melodyChannel ? "bass" : channel == pianoChannel ? "piano" : channel == leadChannel ? "lead" : DrumPattern().getLane (channel).id;
     }
 
     /** Also removes its clips. The last pattern cannot be removed. */
@@ -121,7 +122,7 @@ struct BeatProject
 inline std::vector<MelodyNote>& BeatPattern::getNotes (int channel)
 {
     jassert (BeatProject::playsNotes (channel));
-    return channel == BeatProject::pianoChannel ? piano : melody.notes;
+    return channel == BeatProject::pianoChannel ? piano : channel == BeatProject::leadChannel ? lead : melody.notes;
 }
 
 inline const std::vector<MelodyNote>& BeatPattern::getNotes (int channel) const

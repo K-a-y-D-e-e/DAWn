@@ -22,17 +22,19 @@ from .models import (
     Key,
     Lane,
     LaneId,
+    Lead,
     Melody,
     NoteEvent,
     Pattern,
     PitchBend,
     StepPattern,
 )
-from .plan import BassNote, BeatPlan, Feel, PatternPlan, Touch
+from .plan import BassNote, BeatPlan, Feel, MelodyNote, PatternPlan, Touch
 
 MAX_PATTERNS = 16
 MAX_OFFSET = STEP_TICKS // 2 - 1  # a hit stays closest to its own step
 LOWEST_BASS_NOTE, HIGHEST_BASS_NOTE = 24, 60
+LOWEST_MELODY_NOTE, HIGHEST_MELODY_NOTE = 48, 96
 
 
 @dataclass(frozen=True)
@@ -158,6 +160,39 @@ def _render_bass(plan: PatternPlan, bars: int, swing: float, feel: Humanizer, rn
     return events
 
 
+def _render_melody(plan: PatternPlan, bars: int, swing: float, feel: Humanizer, rng: random.Random) -> list[NoteEvent]:
+    # One note at a time, as it is sung or whistled. The first of the notes at one step is kept.
+    by_step: dict[int, MelodyNote] = {}
+
+    for note in plan.melody:
+        if 0 <= note.step < bars * STEPS and note.length > 0:
+            by_step.setdefault(note.step, note)
+
+    steps = sorted(by_step)
+    # Hands are never exactly on the grid, but the first note cannot be early, and each has to stay in order.
+    starts = [
+        step * STEP_TICKS
+        + _swing_ticks(step, swing)
+        + max(0 if step == 0 else -MAX_OFFSET, _spread(rng, feel.hat_spread))
+        for step in steps
+    ] + [bars * BAR_TICKS]
+    events = []
+
+    for i, step in enumerate(steps):
+        note = by_step[step]
+        velocity = (100 if note.accent else 88) + (-8 if step % 2 else 0) + _spread(rng, feel.velocity_spread)
+        events.append(
+            NoteEvent(
+                start_tick=starts[i],
+                duration_ticks=max(1, min(note.length * STEP_TICKS, starts[i + 1] - starts[i])),
+                note=_clamp(note.note, LOWEST_MELODY_NOTE, HIGHEST_MELODY_NOTE),
+                velocity=_clamp(velocity, 1, 127),
+            )
+        )
+
+    return events
+
+
 def _short_name(name: str, fallback: str) -> str:
     printable = "".join(c if c.isprintable() else " " for c in name)
     return " ".join(printable.split())[:40].strip() or fallback
@@ -208,10 +243,11 @@ def render_beat(plan: BeatPlan, engine: Engine, seed: int) -> Beat:
                     ],
                 ),
                 melody=Melody(bars=bars, events=_render_bass(item, bars, swing, feel, rng)),
+                lead=Lead(events=_render_melody(item, bars, swing, feel, rng)),
             )
         )
 
-    if not any(p.melody.events or any(any(lane.enabled) for lane in p.drums.lanes) for p in patterns):
+    if not any(p.melody.events or p.lead.events or any(any(lane.enabled) for lane in p.drums.lanes) for p in patterns):
         raise BackendError(502, "empty_beat", "The co-producer returned an empty beat. Try again or change the prompt.")
 
     return Beat(

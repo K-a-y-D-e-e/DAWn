@@ -192,6 +192,9 @@ void CoProducerPanel::finished (const juce::Result& result, const GeneratedBeat&
         for (const auto& clip : beat->playlist)
             bars = juce::jmax (bars, clip.startBar + beat->patterns[static_cast<size_t> (clip.pattern)].getLengthTicks() / PlaylistClip::ticksPerBar);
 
+        const bool hasMelody = std::any_of (beat->patterns.begin(), beat->patterns.end(), [] (const auto& p) { return ! p.lead.empty(); });
+        const juce::String writers = beat->hasModelDrums ? (hasMelody ? "Drums and melody by your AI models, bass by genre rules" : "Drums by your AI model, bass by genre rules")
+                                                         : (hasMelody ? "Melody by your AI model, drums and bass by genre rules" : "Drums and bass by genre rules");
         juce::StringArray names;
 
         for (const auto& pattern : beat->patterns)
@@ -200,7 +203,7 @@ void CoProducerPanel::finished (const juce::Result& result, const GeneratedBeat&
         beatName.setText (beat->name, juce::dontSendNotification);
         beatDetails.setText (juce::String (beat->tempoBpm, 1).replace (".0", "") + " BPM, " + beat->key
                                + (bars > 0 ? ", " + juce::String (bars) + " bars" : juce::String()) + "\n" + names.joinIntoString (", ")
-                               + "\n" + (beat->hasModelDrums ? "Drums by your AI model, bass by genre rules" : "Drums and bass by genre rules"),
+                               + "\n" + writers,
                              juce::dontSendNotification);
     }
 

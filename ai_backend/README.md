@@ -1,6 +1,6 @@
 # AI co-producer service
 
-A small local service that turns a text prompt into an editable beat: drum patterns with velocities, swing and small timing changes, a bass line with 808 glides, and an arrangement. It returns musical data, never audio.
+A small local service that turns a text prompt into an editable beat: drum patterns with velocities, swing and small timing changes, a bass line with 808 glides, a melody, and an arrangement. It returns musical data, never audio.
 
 It only listens on this computer, and only answers requests made by the app.
 
@@ -16,9 +16,9 @@ ai_backend\.venv\Scripts\python -m ai_backend
 
 ## What it understands
 
-It works offline and is free. It knows ten genres (trap, drill, boom bap, lo-fi, house, afrobeats, R&B, reggaeton, drum & bass and phonk), and understands tempo ("142 BPM"), key ("F# minor"), moods such as dark, sad or happy, and words such as minimal, busy, loop, "no hats" and "drums only". It ignores everything else.
+It works offline and is free. It knows ten genres (trap, drill, boom bap, lo-fi, house, afrobeats, R&B, reggaeton, drum & bass and phonk), and understands tempo ("142 BPM"), key ("F# minor"), moods such as dark, sad or happy, and words such as minimal, busy, loop, "no hats", "no melody" and "drums only". It ignores everything else.
 
-A trained AI model plays the drums of trap, boom bap, lo-fi and R&B. The bass, the arrangement and the other genres follow rules and some randomness.
+A trained AI model plays the drums of trap, boom bap, lo-fi and R&B, and another one writes the melody for every genre. The bass, the arrangement and the other genres follow rules and some randomness.
 
 ## The drum model
 
@@ -52,7 +52,35 @@ ai_backend\.venv\Scripts\python -m ai_backend.training.train groove trap.npz ai_
 ai_backend\.venv\Scripts\python -m ai_backend.training.evaluate groove trap.npz ai_backend\drum_model.npz
 ```
 
-No tool can promise that a short groove or bass line does not resemble an existing one, so listen before you release.
+## The melody model
+
+`melody_model.npz` is a second small network (about 300,000 numbers). It writes four bars at a time, hears the bass note of each bar, and remembers what it played one and two bars ago. `melodist.py` lets it write 64 melodies for the verse and 64 for the hook. It only allows notes of the key, gives bars 3 and 4 the rhythm of bars 1 and 2 with a new ending, and keeps the one that fits the 808s best. The intro plays the start of the verse melody.
+
+- **Data:** [PDMX](https://doi.org/10.5281/zenodo.15571083) by Phillip Long, Zachary Novack, Taylor Berg-Kirkpatrick and Julian McAuley, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is a collection of scores that users of MuseScore marked as public domain.
+- **What was used:** 5,886 of its 254,000 pieces. Some scores in PDMX are wrongly marked, and are really from games or films. So `training/melody_data.py` only takes traditional tunes and composers who died long ago, and no arrangements. It relies on the names that the users gave, so a few mistakes may remain.
+- **What it lacks:** the pieces are folk and classical music, and not hip-hop. The rhythm that a beat needs comes from the rules around the model.
+
+On pieces that it had not seen (`training/evaluate_melody.py`):
+
+| | Real pieces | Model |
+|---|---|---|
+| Notes in the key | 93% | 92% |
+| First note of a bar fits the bass (43% by chance) | 64% | 53% |
+| Same rhythm in both halves | 80% | 79% |
+| Semitones between two notes | 2.5 | 2.8 |
+| Two bars that are also in the training data | 6.5% | 1.8% |
+
+In finished beats, every note is in the key, and 92% of the first notes of a bar fit the 808. This says how well the notes fit, not how good the tune is.
+
+To train it again, download `PDMX.csv` and `mid.tar.gz` of PDMX, and unpack the second into `pdmx`:
+
+```bat
+ai_backend\.venv\Scripts\python -m ai_backend.training.melody_data PDMX.csv pdmx melodies.npz
+ai_backend\.venv\Scripts\python -m ai_backend.training.train_melody melodies.npz ai_backend\melody_model.npz --epochs 10
+ai_backend\.venv\Scripts\python -m ai_backend.training.evaluate_melody melodies.npz ai_backend\melody_model.npz
+```
+
+No tool can promise that a short groove, bass line or melody does not resemble an existing one, so listen before you release.
 
 ## Reference tracks
 
@@ -66,7 +94,7 @@ Drums are found more reliably if the instruments are separated first. For that, 
 
 ## Structure
 
-A planner (`builtin_planner.py`) decides which hits and notes to play. `drummer.py` plays the drums with the model (`drum_model.py`), which `training/` trains. `render.py` checks the plan and humanizes it. `analysis.py` analyzes reference tracks. The API is described in [SPEC.md](../SPEC.md).
+A planner (`builtin_planner.py`) decides which hits and notes to play. `drummer.py` plays the drums with the model (`drum_model.py`), and `melodist.py` writes the melody with the other one (`melody_model.py`). `training/` trains both. `render.py` checks the plan and humanizes it. `analysis.py` analyzes reference tracks. The API is described in [SPEC.md](../SPEC.md).
 
 ## Tests
 

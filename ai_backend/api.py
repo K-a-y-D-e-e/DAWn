@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import builtin_planner
 from .drummer import load_drummer
 from .errors import BackendError
+from .melodist import load_melodist
 from .models import MAX_SEED, Analysis, AnalysisRequest, Beat, BeatRequest, EngineStatus, Health
 from .render import render_beat
 
@@ -88,8 +89,10 @@ def create_app() -> FastAPI:
     @app.post("/v1/beats")
     def create_beat(request: BeatRequest) -> Beat:
         seed = secrets.randbelow(MAX_SEED + 1) if request.seed is None else request.seed
-        drummer = load_drummer() if request.engine == "model" else None
-        plan = builtin_planner.plan_beat(request.prompt, seed, drummer)
+        uses_models = request.engine == "model"
+        drummer = load_drummer() if uses_models else None
+        melodist = load_melodist() if uses_models else None
+        plan = builtin_planner.plan_beat(request.prompt, seed, drummer, melodist)
         # The model has not learned every genre. The beat says who played its drums.
         return render_beat(plan, "model" if plan.uses_model() else "builtin", seed)
 

@@ -7,8 +7,9 @@ import re
 from dataclasses import replace
 
 from .drummer import Drummer, Groove
+from .melodist import Melodist, Phrase
 from .models import STEPS, Mode, Root
-from .plan import BassNote, BeatPlan, PatternPlan, Section
+from .plan import BassNote, BeatPlan, MelodyNote, PatternPlan, Section
 from .styles import STYLES, Style
 
 ROOTS: tuple[Root, ...] = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -24,6 +25,7 @@ SAD_WORDS = ("sad", "melancholic", "melancholy", "emotional", "lonely", "moody",
 BRIGHT_WORDS = ("happy", "uplifting", "bright", "joyful", "sunny", "feel good", "cheerful")
 SPARSE_WORDS = ("sparse", "minimal", "simple", "stripped", "empty", "spacious")
 BUSY_WORDS = ("busy", "complex", "energetic", "hype", "intense", "bouncy", "aggressive")
+NO_MELODY_WORDS = ("no melody", "without melody", "without a melody", "drums only", "only drums", "drums and bass only")
 LOOP_WORDS = ("loop", "just a pattern", "one pattern")
 
 MODE_NAMES: dict[str, Mode] = {
@@ -140,8 +142,10 @@ class _Bass:
         return (root + 7 - self._tonic) % 12 in self._scale
 
 
-def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None) -> BeatPlan:
-    """With a `drummer`, the trained model plays the drums of a genre that it has learned."""
+def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None, melodist: Melodist | None = None) -> BeatPlan:
+    """With a `drummer`, the trained model plays the drums of a genre that it has learned. There is
+    only a melody with a `melodist`.
+    """
     rng = random.Random(seed)
     text = prompt.lower()
     style = find_style(text, rng)
@@ -216,7 +220,22 @@ def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None) -> BeatPla
         followed = kick if kick != silent else style.kicks[0]
         return bass.write(degrees, rng.choice(style.bass_rhythms) if style.bass_rhythms else followed, lively)
 
-    def pattern(name: str, groove: Groove, notes: list[BassNote]) -> PatternPlan:
+    def write_melody(more: int, part: int) -> tuple[list[MelodyNote], list[MelodyNote]]:
+        if not melodist or _has(text, NO_MELODY_WORDS):
+            return [], []
+        chords = tuple(SCALES[mode][degree % 7] for degree in moves)
+        count = style.melody_notes + more + (-4 if sparse else 4 if busy else 0)
+        # From G#3 to G4, so that most notes are in the octave above middle C.
+        tonic = 56 + (ROOTS.index(root) - 8) % 12
+        notes = melodist.write(Phrase(SCALES[mode], chords, count, style.melody_on_eighths), tonic, 2 * seed + part)
+        half = 2 * STEPS
+        # A pattern is half the phrase, so a note that is held across the middle ends there.
+        first = [
+            note.model_copy(update={"length": min(note.length, half - note.step)}) for note in notes if note.step < half
+        ]
+        return first, [note.model_copy(update={"step": note.step - half}) for note in notes if note.step >= half]
+
+    def pattern(name: str, groove: Groove, notes: list[BassNote], melody: list[MelodyNote]) -> PatternPlan:
         return PatternPlan(
             name=name,
             bars=2,
@@ -226,6 +245,7 @@ def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None) -> BeatPla
             open_hat=groove.open_hat,
             touches=groove.touches,
             bass=notes,
+            melody=melody,
         )
 
     verse = write_bass(moves[:2], verse_a.kick, busy), write_bass(moves[2:], verse_a.kick, busy)
@@ -240,15 +260,20 @@ def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None) -> BeatPla
         ]
     )
 
+    verse_melody, hook_melody = write_melody(0, 0), write_melody(3, 1)
+
     intro_hat = _thin(verse_a.closed_hat)
     patterns = [
         pattern(
-            "Intro", replace(verse_a, kick=silent, snare=silent, closed_hat=intro_hat, open_hat=silent), intro_bass
+            "Intro",
+            replace(verse_a, kick=silent, snare=silent, closed_hat=intro_hat, open_hat=silent),
+            intro_bass,
+            verse_melody[0],
         ),
-        pattern("Verse A", verse_a, verse[0]),
-        pattern("Verse B", verse_b, verse[1]),
-        pattern("Hook A", hook_a, hook[0]),
-        pattern("Hook B", hook_b, hook[1]),
+        pattern("Verse A", verse_a, verse[0], verse_melody[0]),
+        pattern("Verse B", verse_b, verse[1], verse_melody[1]),
+        pattern("Hook A", hook_a, hook[0], hook_melody[0]),
+        pattern("Hook B", hook_b, hook[1], hook_melody[1]),
     ]
 
     if _has(text, LOOP_WORDS):

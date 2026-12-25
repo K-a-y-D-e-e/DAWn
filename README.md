@@ -41,9 +41,10 @@ Implemented from Milestone 3:
 - Play and export either the selected pattern or the whole song
 - Loops of 1 to 8 bars, with the drum pattern repeating under the melody
 - A piano channel with its own notes in the piano roll. It plays a sampled grand piano, a WAV of your own or a VST3 instrument
+- A melody channel with a built-in bell, which can also play a WAV of your own or a VST3 instrument
 - A built-in sine bass, or any WAV played at the pitch of each note, both with 808 glides
 - Mixer with a fader, pan, mute, solo and stereo peak meter for each channel, and a master fader and meter
-- VST3 effects on each channel and the master, and a VST3 instrument for the bass and piano channels. Plugins are scanned in a separate process, and their settings are saved with the project
+- VST3 effects on each channel and the master, and a VST3 instrument for the bass, piano and melody channels. Plugins are scanned in a separate process, and their settings are saved with the project
 - 24-bit stereo WAV export at 44.1, 48 or 96 kHz, with optional stems for each channel
 
 An export matches what is heard, including the master volume, which starts at -3 dB. The status bar says if a file clips. Stems leave out the master's effects. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
@@ -52,7 +53,7 @@ Implemented from Milestone 4:
 
 - Co-Producer panel: describe a beat, listen to it with your own samples and mixer, then replace your patterns with it or add it after your song. Everything it makes can be edited
 - Analysis of a reference track: tempo, key, chords and the typical drum bar. Use them in the description of a beat, or add the drum bar as a pattern
-- It is free and works offline. A small AI model, trained for this project on real drummers and trap loops, plays the drums of trap, boom bap, lo-fi and R&B beats. Genre rules write the rest: the bass, the arrangement, and the drums of the other genres. It does not write piano parts yet
+- It is free and works offline. Two small AI models were trained for this project. One learned from real drummers and trap loops, and plays the drums of trap, boom bap, lo-fi and R&B beats. The other learned from traditional and classical pieces, and writes a melody that follows the key and the 808s. Genre rules write the rest: the bass, the arrangement, and the drums of the other genres. It does not write piano parts yet
 
 The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
 
@@ -138,6 +139,8 @@ The submodule must never be modified directly.
 The grand piano is the Salamander Grand Piano by Alexander Holm, licensed under
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Credit it in songs that use it. See
 [instruments/grand-piano/README.md](instruments/grand-piano/README.md).
+
+The data that the AI models learned from is credited in [ai_backend/README.md](ai_backend/README.md).
 
 ## Real-Time Audio Rules
 

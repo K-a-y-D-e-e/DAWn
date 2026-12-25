@@ -2,8 +2,8 @@
 
 #include <JuceHeader.h>
 
-/** The built-in instrument of the melody channel: a sine bass, or a WAV file played at the
-    pitch of each note. Unlike Tracktion's sampler, it follows the pitch wheel, for 808 glides.
+/** The built-in instrument of the channels that play notes: a sine bass, a bell, or a WAV
+    file played at the pitch of each note. Unlike Tracktion's sampler, it follows the pitch wheel, for 808 glides.
 
     Everything it needs while playing is allocated beforehand, and it takes no locks.
 */
@@ -19,6 +19,11 @@ public:
 
     explicit BassPlugin (tracktion::PluginCreationInfo);
     ~BassPlugin() override;
+
+    enum class Sound { bass, bell };
+
+    /** What it plays without a file. Call this before the plugin is added to a track. */
+    void setSound (Sound newSound)    { sound = newSound; }
 
     /** Plays a file from now on, at its own pitch on the given note. Call this before the
         plugin is added to a track. Returns false and stays silent if the file cannot be read.
@@ -49,7 +54,7 @@ private:
         int note = 0;
         juce::uint32 order = 0;       // higher for voices that started later
         float gain = 0.0f;
-        double position = 0.0;        // in the sample, or in cycles of the sine
+        double position = 0.0;        // in the sample, or in cycles of the synth
         double increment = 0.0;       // for each output sample, without the pitch wheel
         double bend = 0.0;            // in semitones, moving towards the target
         double targetBend = 0.0;
@@ -71,7 +76,8 @@ private:
     double wheelSemitones = 0.0;
     bool hasWheelMoved = false;       // and the newest voice does not know yet
 
-    // The sample is set before playback starts, and never changes after that.
+    // The sound and the sample are set before playback starts, and never change after that.
+    Sound sound = Sound::bass;
     bool usesSample = false;
     juce::AudioBuffer<float> sample;
     double sampleFileRate = 44100.0;
