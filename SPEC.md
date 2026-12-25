@@ -192,6 +192,7 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
   "schema": "ai-daw.project",
   "version": 2,
   "tempo_bpm": 143.0,
+  "master_volume_db": -3.0,
   "channels": [
     {
       "id": "kick",
@@ -231,6 +232,7 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
 - `relative_path` is relative to the project file and is tried first, so a folder holding
   the project and its samples can be moved. It is left out across different drives.
 - `tempo_bpm` is 20-300, `volume_db` is -60 to 6 and `pan` is -1 to 1.
+- `master_volume_db` is -60 to 6. It is -3 if left out.
 - `channels` holds the four drum lanes and `bass`, which plays the melody. Without a
   sample, `bass` uses a built-in sine synth. Its sample sounds at its own pitch on note 36.
 - `melody` holds the piano roll. `bars` is 1-8: how many times the drums play before the

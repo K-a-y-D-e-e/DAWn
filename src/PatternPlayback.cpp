@@ -62,6 +62,58 @@ void PatternPlayback::setSoloed (int channel, bool soloed)
         track->setSolo (soloed);
 }
 
+void PatternPlayback::setMasterVolumeDb (float decibels)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (auto volume = edit.getMasterVolumePlugin())
+        volume->setVolumeDb (decibels);
+}
+
+LevelReading PatternPlayback::getChannelLevel (int channel)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    auto* track = getTrack (channel);
+    auto* meter = track != nullptr ? track->getLevelMeterPlugin() : nullptr;
+    return channelLevels[static_cast<size_t> (channel)].read (meter != nullptr ? &meter->measurer : nullptr);
+}
+
+LevelReading PatternPlayback::getMasterLevel()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    auto* context = edit.getTransport().getCurrentPlaybackContext();
+    return masterLevel.read (context != nullptr ? &context->masterLevels : nullptr);
+}
+
+void PatternPlayback::LevelReader::connect (te::LevelMeasurer* newMeasurer)
+{
+    if (auto* old = measurer.get())
+        old->removeClient (client);
+
+    measurer = newMeasurer;
+
+    if (newMeasurer != nullptr)
+    {
+        client.reset();
+        client.setNumChannelsUsed (2);    // allocates now, and not on the audio thread
+        newMeasurer->addClient (client);
+    }
+}
+
+LevelReading PatternPlayback::LevelReader::read (te::LevelMeasurer* current)
+{
+    if (measurer.get() != current)
+        connect (current);
+
+    if (current == nullptr)
+        return {};
+
+    const auto left = client.getAndClearAudioLevel (0).dB;
+    return { left, client.getNumChannelsUsed() > 1 ? client.getAndClearAudioLevel (1).dB : left };
+}
+
 int PatternPlayback::getPlayingTick (int loopTicks) const
 {
     const auto beats = edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats();

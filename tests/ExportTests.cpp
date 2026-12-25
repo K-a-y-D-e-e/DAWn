@@ -25,7 +25,7 @@ public:
         project.channels[0].sample = TestHelpers::writeSample (temp.folder.getChildFile ("kick.wav"), 0.5f, 0.01);
         project.channels[1].sample = TestHelpers::writeSample (temp.folder.getChildFile ("snare.wav"), 0.25f, 0.5);
 
-        const float masterGain = juce::Decibels::decibelsToGain (-3.0f);   // Tracktion's default master volume
+        const float masterGain = juce::Decibels::decibelsToGain (static_cast<float> (project.masterVolumeDb));
 
         beginTest ("The file is 24-bit stereo with every hit in place");
         {
@@ -109,6 +109,14 @@ public:
             soloed.channels[1].soloed = true;
             run (soloed, master, options (1, 48000.0, false, false));
             expectEquals (static_cast<int> (TestHelpers::findHits (read (master).left).size()), 1);
+        }
+
+        beginTest ("The master volume is applied");
+        {
+            auto quiet = project;
+            quiet.masterVolumeDb = -20.0;
+            run (quiet, master, options (1, 48000.0, false, false));
+            expectWithinAbsoluteError (read (master).left[240], 0.05f, 0.001f);
         }
 
         beginTest ("Clipping is reported");

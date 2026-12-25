@@ -2,12 +2,12 @@
 
 #include <JuceHeader.h>
 #include "BeatProject.h"
+#include "MixerControls.h"
 #include "TransportControls.h"
 
 /** Channel strips for a beat, with step pads for the drums and a small view of the melody.
 
-    Mixer controls report changes through the callbacks; the owner connects them
-    to the engine.
+    The mixer controls report changes through onChannelChange; the owner applies them.
 */
 class ChannelRackComponent  : public juce::Component
 {
@@ -42,15 +42,11 @@ public:
     std::function<void (int lane)> onLoadSample;
     std::function<void (int lane)> onLaneSelected;
     std::function<void()> onPatternChange;
-    std::function<void (int lane, double volumeDb)> onVolumeChange;
-    std::function<void (int lane, double pan)> onPanChange;
-    std::function<void (int lane, bool muted)> onMuteChange;
-    std::function<void (int lane, bool soloed)> onSoloChange;
+    std::function<void (int channel, const MixerControls&)> onChannelChange;
 
     /** Shows a lane's sample, or "No sample" for an empty File. */
     void setSample (int lane, const juce::File& file, bool isMissing = false)
     {
-        strip (lane).sample = file;
         const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
         label.setText (isEmpty ? (lane == BeatProject::melodyChannel ? "Sine synth" : "No sample") : (isMissing ? "Missing: " : "") + file.getFileName(),
@@ -60,25 +56,8 @@ public:
                                                             : (isMissing ? Studio::Colours::error : Studio::Colours::text));
     }
 
-    /** Sets a lane's mixer controls and reports them through the callbacks. The sample is separate. */
-    void setMixer (int lane, const ChannelSettings& settings)
-    {
-        auto& s = strip (lane);
-        s.volume.setValue (settings.volumeDb, juce::sendNotificationSync);
-        s.pan.setValue (settings.pan, juce::sendNotificationSync);
-
-        s.mute.setToggleState (settings.muted, juce::dontSendNotification);
-        s.solo.setToggleState (settings.soloed, juce::dontSendNotification);
-        if (onMuteChange) onMuteChange (lane, settings.muted);
-        if (onSoloChange) onSoloChange (lane, settings.soloed);
-    }
-
-    /** A lane's sample and mixer controls. */
-    ChannelSettings getSettings (int lane) const
-    {
-        const auto& s = strips[static_cast<size_t> (lane)];
-        return { s.sample, s.volume.getValue(), s.pan.getValue(), s.mute.getToggleState(), s.solo.getToggleState() };
-    }
+    /** Shows a channel's mixer settings, without calling onChannelChange. The sample is separate. */
+    void setMixer (int channel, const ChannelSettings& settings)    { strip (channel).controls->setValues (settings); }
 
     /** Updates the pads and the melody view after they have been changed elsewhere. */
     void refresh()
@@ -131,7 +110,7 @@ public:
         if (current == step)
             return;
 
-        for (const auto [index, isPlayhead] : { std::pair (current, false), std::pair (step, true) })
+        for (const auto& [index, isPlayhead] : { std::pair (current, false), std::pair (step, true) })
         {
             if (index >= 0)
             {
@@ -191,19 +170,19 @@ public:
 
             const auto toggle = [&row] { return row.removeFromLeft (M::toggleSize)
                                                    .withSizeKeepingCentre (M::toggleSize, M::toggleSize); };
-            s.mute.setBounds (toggle());
+            s.controls->mute.setBounds (toggle());
             row.removeFromLeft (2);
-            s.solo.setBounds (toggle());
+            s.controls->solo.setBounds (toggle());
             row.removeFromLeft (M::padding);
 
             s.load->setBounds (row.removeFromLeft (26).withSizeKeepingCentre (26, 24));
             s.sampleLabel.setBounds (row.removeFromLeft (juce::jlimit (90, 160, getWidth() / 9)));
             row.removeFromLeft (M::gap);
 
-            s.volume.setBounds (row.removeFromLeft (M::knobSize)
+            s.controls->volume.setBounds (row.removeFromLeft (M::knobSize)
                                    .withSizeKeepingCentre (M::knobSize, M::knobSize));
             row.removeFromLeft (M::gap);
-            s.pan.setBounds (row.removeFromLeft (M::knobSize)
+            s.controls->pan.setBounds (row.removeFromLeft (M::knobSize)
                                 .withSizeKeepingCentre (M::knobSize, M::knobSize));
             row.removeFromLeft (M::sectionGap);
             row.removeFromRight (M::padding);
@@ -230,11 +209,9 @@ public:
 private:
     struct Strip
     {
-        juce::File sample;
         juce::Label name, sampleLabel;
-        juce::TextButton mute { "M" }, solo { "S" };
         std::unique_ptr<IconButton> load;
-        juce::Slider volume, pan;
+        std::unique_ptr<MixerControls> controls;
     };
 
     void paintMelody (juce::Graphics& g)
@@ -285,10 +262,10 @@ private:
         s.name.setInterceptsMouseClicks (false, false);   // a click selects the lane
         addAndMakeVisible (s.name);
 
-        setUpToggle (s.mute, "Mute " + laneName, Studio::Colours::mute);
-        s.mute.onClick = [this, lane] { if (onMuteChange) onMuteChange (lane, strip (lane).mute.getToggleState()); };
-        setUpToggle (s.solo, "Solo " + laneName, Studio::Colours::solo);
-        s.solo.onClick = [this, lane] { if (onSoloChange) onSoloChange (lane, strip (lane).solo.getToggleState()); };
+        s.controls = std::make_unique<MixerControls> (laneName, juce::Slider::RotaryHorizontalVerticalDrag);
+        s.controls->onChange = [this, lane] { if (onChannelChange) onChannelChange (lane, *strip (lane).controls); };
+        addAndMakeVisible (s.controls->mute);
+        addAndMakeVisible (s.controls->solo);
 
         s.load = std::make_unique<IconButton> ("Load sample for " + laneName, Studio::Icon::folder);
 
@@ -302,22 +279,8 @@ private:
         setSample (lane, {});
         addAndMakeVisible (s.sampleLabel);
 
-        setUpKnob (s.volume, "Volume " + laneName, ChannelSettings::minVolumeDb, ChannelSettings::maxVolumeDb, 0.1,
-                   [] (double db) { return juce::String (db, 1) + " dB"; });
-        s.volume.setSkewFactorFromMidPoint (-12.0);
-        s.volume.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).volume);
-                                                if (onVolumeChange) onVolumeChange (lane, strip (lane).volume.getValue()); };
-
-        setUpKnob (s.pan, "Pan " + laneName, -1.0, 1.0, 0.01,
-                   [] (double pan)
-                   {
-                       const int percent = juce::roundToInt (std::abs (pan) * 100.0);
-                       return percent == 0 ? juce::String ("Centre")
-                                           : juce::String (percent) + (pan < 0 ? "% left" : "% right");
-                   });
-        s.pan.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).pan);
-                                             if (onPanChange) onPanChange (lane, strip (lane).pan.getValue()); };
-
+        addAndMakeVisible (s.controls->volume);
+        addAndMakeVisible (s.controls->pan);
     }
 
     void setUpPads (int lane)
@@ -341,35 +304,6 @@ private:
 
             addAndMakeVisible (pad);
         }
-    }
-
-    void setUpToggle (juce::TextButton& button, const juce::String& name, juce::Colour onColour)
-    {
-        button.setTitle (name);
-        button.setTooltip (name);
-        button.setClickingTogglesState (true);
-        button.getProperties().set (Studio::Properties::onColour, static_cast<juce::int64> (onColour.getARGB()));
-        addAndMakeVisible (button);
-    }
-
-    void setUpKnob (juce::Slider& knob, const juce::String& name, double minimum, double maximum,
-                    double interval, std::function<juce::String (double)> toText)
-    {
-        knob.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-        knob.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
-        knob.setRange (minimum, maximum, interval);
-        knob.textFromValueFunction = std::move (toText);
-        knob.setValue (0.0, juce::dontSendNotification);
-        knob.setDoubleClickReturnValue (true, 0.0);
-        knob.setTitle (name);
-        knob.setPopupDisplayEnabled (true, false, nullptr);   // shows the value while dragging
-        updateKnobTooltip (knob);
-        addAndMakeVisible (knob);
-    }
-
-    static void updateKnobTooltip (juce::Slider& knob)
-    {
-        knob.setTooltip (knob.getTitle() + ": " + knob.getTextFromValue (knob.getValue()));
     }
 
     juce::Rectangle<int> rowBounds (int lane) const

@@ -98,6 +98,7 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
     edit->tempoSequence.getTempo (0)->setBpm (project.tempoBpm);
 
     PatternPlayback playback (*edit);
+    playback.setMasterVolumeDb (static_cast<float> (project.masterVolumeDb));
     std::array<bool, BeatProject::numChannels> audible {};
 
     for (int index = 0; index < BeatProject::numChannels; ++index)

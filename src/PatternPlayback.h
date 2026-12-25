@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "LevelReading.h"
 #include "Sequence.h"
 
 /** Turns the drum hits of a Sequence into audio clips in a Tracktion Edit, one track per
@@ -52,6 +53,15 @@ public:
     void setMuted (int channel, bool muted);
     void setSoloed (int channel, bool soloed);
 
+    /** Applied after all channels, in playback and in exports. */
+    void setMasterVolumeDb (float decibels);
+
+    /** The highest levels since the last call: a channel's after its volume and pan, and
+        the master's after the master volume. For display only.
+    */
+    LevelReading getChannelLevel (int channel);
+    LevelReading getMasterLevel();
+
     /** Sounds a melody note until stopAudition(), without changing the Edit. */
     void audition (int note, int velocity);
     void stopAudition();
@@ -65,7 +75,24 @@ private:
     void createMelodyInstrument();
     void updateMelodyClip (const std::vector<MelodyNote>&, tracktion::TimePosition loopEnd);
 
+    /** Reads a Tracktion level measurer, which may be replaced or deleted at any time. */
+    class LevelReader
+    {
+    public:
+        ~LevelReader()    { connect (nullptr); }
+
+        LevelReading read (tracktion::LevelMeasurer*);
+
+    private:
+        void connect (tracktion::LevelMeasurer*);
+
+        juce::WeakReference<tracktion::LevelMeasurer> measurer;
+        tracktion::LevelMeasurer::Client client;
+    };
+
     tracktion::Edit& edit;
+    std::array<LevelReader, BeatProject::numChannels> channelLevels;
+    LevelReader masterLevel;
     std::array<juce::File, BeatProject::numChannels> samples;
 
     struct HitClip

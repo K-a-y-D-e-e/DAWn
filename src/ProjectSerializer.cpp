@@ -240,6 +240,11 @@ namespace
         if (! readNumber (source["tempo_bpm"], BeatProject::minTempoBpm, BeatProject::maxTempoBpm, loaded.tempoBpm))
             return fail ("tempo_bpm must be 20-300.");
 
+        // Files from before the mixer do not have it.
+        if (! source["master_volume_db"].isVoid()
+             && ! readNumber (source["master_volume_db"], ChannelSettings::minVolumeDb, ChannelSettings::maxVolumeDb, loaded.masterVolumeDb))
+            return fail ("master_volume_db must be -60 to 6.");
+
         if (version == 1)
         {
             auto& pattern = loaded.patterns.front();
@@ -327,6 +332,7 @@ namespace ProjectSerializer
         root->setProperty ("schema", juce::String (schemaName));
         root->setProperty ("version", schemaVersion);
         root->setProperty ("tempo_bpm", project.tempoBpm);
+        root->setProperty ("master_volume_db", project.masterVolumeDb);
         root->setProperty ("channels", channels);
         root->setProperty ("patterns", patterns);
         root->setProperty ("playlist", playlist);

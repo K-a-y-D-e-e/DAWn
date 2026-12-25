@@ -78,11 +78,13 @@ public:
             root->setProperty ("melody", first["melody"]);
             root->removeProperty ("patterns");
             root->removeProperty ("playlist");
+            root->removeProperty ("master_volume_db");
 
             BeatProject withMelody;
             expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, withMelody));
             expect (withMelody.patterns[0].melody == original.patterns[0].melody);
             expect (withMelody.patterns[0].drums.getStep (1, 4).enabled);
+            expectEquals (withMelody.masterVolumeDb, BeatProject::defaultMasterVolumeDb);
             expect (withMelody.patterns.size() == 1 && withMelody.playlist.empty());
 
             root->removeProperty ("melody");
@@ -109,6 +111,7 @@ public:
                 { "\"name\": \"Hook\"", "\"name\": 5" },
                 { "ai-daw.project", "something-else" },
                 { "\"volume_db\": -7.5", "\"volume_db\": 40" },
+                { "\"master_volume_db\": -4.5", "\"master_volume_db\": 7" },
                 { "\"pan\": -0.25", "\"pan\": -2" },
                 { "\"muted\": true", "\"muted\": 1" },
                 { "\"id\": \"snare\"", "\"id\": \"kick\"" },
@@ -142,6 +145,7 @@ private:
     {
         BeatProject p;
         p.tempoBpm = 143.0;
+        p.masterVolumeDb = -4.5;
         p.patterns[0].drums.setSwingPercent (58.0);
         p.patterns[0].drums.setStep (0, 0, { true, 120, 0 });
         p.patterns[0].drums.setStep (1, 4, { true, 90, -17 });
@@ -162,6 +166,7 @@ private:
     void expectSame (const BeatProject& a, const BeatProject& b)
     {
         expectEquals (a.tempoBpm, b.tempoBpm);
+        expectEquals (a.masterVolumeDb, b.masterVolumeDb);
         expect (a.playlist == b.playlist);
         expectEquals (static_cast<int> (a.patterns.size()), static_cast<int> (b.patterns.size()));
 
