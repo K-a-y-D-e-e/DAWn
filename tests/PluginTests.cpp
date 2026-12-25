@@ -139,6 +139,7 @@ public:
             project.channels[0].sample = TestHelpers::writeSample (temp.folder.getChildFile ("short.wav"), 0.5f, 0.01);
             project.patterns[0].drums.setStep (0, 4, { true, 127, 0 });                 // at 0.5 s
             project.patterns[0].melody.notes = { { 1920, 960, 36, 100 } };             // 1 to 1.5 s
+            project.channels[BeatProject::melodyChannel].sample = temp.folder.getChildFile ("unused and missing.wav");
             rack.writeTo (project);
 
             ExportOptions options;
