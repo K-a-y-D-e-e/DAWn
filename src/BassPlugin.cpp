@@ -75,7 +75,7 @@ void BassPlugin::startNote (int note, float velocity)
     releaseNotes (note);
 
     // A free voice, or else the oldest one.
-    auto* voice = std::min_element (voices.begin(), voices.end(), [] (const auto& a, const auto& b)
+    const auto voice = std::min_element (voices.begin(), voices.end(), [] (const auto& a, const auto& b)
     {
         const bool isAFree = a.stage == Voice::Stage::off, isBFree = b.stage == Voice::Stage::off;
         return isAFree != isBFree ? isAFree : a.order < b.order;
