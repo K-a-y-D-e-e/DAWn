@@ -76,6 +76,45 @@ public:
             glide->setSelectedItemIndex (0, juce::sendNotificationSync);
             expect (note == MelodyNote { 0, 1920, 36, 100 });
         }
+
+        beginTest ("The piano has its own notes");
+        {
+            BeatPattern pattern;
+            pattern.melody.notes = { { 0, 1920, 36, 100 } };
+            PianoRollComponent pianoRoll (pattern);
+            pianoRoll.setBounds (0, 0, 900, 300);
+            int numChannelChanges = 0;
+            pianoRoll.onChannelChange = [&] { ++numChannelChanges; };
+
+            juce::Component* grid = nullptr;
+            juce::TextButton* pianoButton = nullptr;
+
+            for (auto* child : pianoRoll.getChildren())
+            {
+                if (auto* viewport = dynamic_cast<juce::Viewport*> (child))
+                    grid = viewport->getViewedComponent();
+
+                if (auto* button = dynamic_cast<juce::TextButton*> (child); button != nullptr && button->getButtonText() == "Piano")
+                    pianoButton = button;
+            }
+
+            expect (grid != nullptr && pianoButton != nullptr);
+
+            if (grid == nullptr || pianoButton == nullptr)
+                return;
+
+            pianoButton->setToggleState (true, juce::sendNotificationSync);
+            expectEquals (pianoRoll.getChannel(), BeatProject::pianoChannel);
+            expectEquals (numChannelChanges, 1);
+
+            // Where the bass has its note, the piano can have another.
+            click (*grid, { 100.0f, (127.5f - 36.0f) * static_cast<float> (grid->getHeight()) / 128.0f });
+            expect (pattern.melody.notes == std::vector<MelodyNote> { { 0, 1920, 36, 100 } });
+            expectEquals (static_cast<int> (pattern.piano.size()), 1);
+
+            if (! pattern.piano.empty())
+                expectEquals (pattern.piano[0].note, 36);
+        }
     }
 
 private:

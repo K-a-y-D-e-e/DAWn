@@ -4,8 +4,10 @@
 #include "LevelReading.h"
 #include "Sequence.h"
 
+class PianoSamples;
+
 /** Turns the drum hits of a Sequence into audio clips in a Tracktion Edit, one track per
-    lane, and its notes into a MIDI clip on a further track. Channels are numbered as in BeatProject.
+    lane, and its notes into a MIDI clip on a further track for each channel that plays them. Channels are numbered as in BeatProject.
 
     Everything here reads files or changes the Edit, so call it from the message
     thread only. Tracktion schedules the resulting clips on the audio thread.
@@ -15,13 +17,13 @@ class PatternPlayback
 public:
     static constexpr int ticksPerQuarterNote = 960;
 
-    /** The melody channel's sample plays at its own pitch on this MIDI note. */
-    static constexpr int sampleRootNote = 36;
+    /** The melody channel's sample plays at its own pitch on this MIDI note, and the piano channel's on the other. */
+    static constexpr int sampleRootNote = 36, pianoSampleRootNote = 60;
 
     explicit PatternPlayback (tracktion::Edit&);
 
     /** Assigns a WAV file to a channel. On failure the previous sample is kept.
-        Without a sample, a drum channel is silent and the melody plays a sine bass.
+        Without a sample, a drum channel is silent, the melody plays a sine bass, and the piano channel a grand piano.
     */
     juce::Result setSample (int channel, const juce::File&);
 
@@ -31,8 +33,16 @@ public:
     */
     bool restoreSample (int channel, const juce::File&);
 
-    /** Turned off while a plugin plays the melody. */
-    void setBuiltInInstrumentEnabled (bool);
+    /** Turned off while a plugin plays the notes of a channel. */
+    void setBuiltInInstrumentEnabled (int channel, bool);
+
+    /** Loads the sounds of a channel that plays notes, if it is not ready yet. The grand piano
+        takes a moment, so it is not loaded before it is needed.
+    */
+    void prepareInstrument (int channel);
+
+    /** How long the notes of a channel can sound after they end, without counting plugins. */
+    double getReleaseSeconds (int channel) const;
 
     juce::File getSample (int channel) const              { return samples[static_cast<size_t> (channel)]; }
 
@@ -65,8 +75,8 @@ public:
     LevelReading getChannelLevel (int channel);
     LevelReading getMasterLevel();
 
-    /** Sounds a melody note until stopAudition(), without changing the Edit. */
-    void audition (int note, int velocity);
+    /** Sounds a note until stopAudition(), without changing the Edit. */
+    void audition (int channel, int note, int velocity);
     void stopAudition();
 
     /** The transport position in a loop of the given length. For display only. */
@@ -75,8 +85,22 @@ public:
 private:
     bool isReadable (const juce::File&) const;
     tracktion::AudioTrack* getTrack (int channel) const;
-    void createMelodyInstrument();
-    void updateMelodyClip (const std::vector<MelodyNote>&, tracktion::TimePosition loopEnd);
+
+    /** What a channel that plays notes has besides its track. */
+    struct NotePlayer
+    {
+        tracktion::MidiClip::Ptr clip;
+        std::vector<MelodyNote> clipNotes;              // what the clip holds
+        tracktion::Plugin::Ptr instrument;              // null while it is not needed yet
+        bool usesBuiltInInstrument = true;
+        bool isSoundMissing = false;
+    };
+
+    NotePlayer& getPlayer (int channel)          { return players[static_cast<size_t> (channel - BeatProject::melodyChannel)]; }
+    bool playsGrandPiano (int channel) const;
+    void removeInstrument (int channel);
+    void createInstrument (int channel);
+    void updateNoteClip (int channel, const std::vector<MelodyNote>&, tracktion::TimePosition loopEnd);
 
     /** Reads a Tracktion level measurer, which may be replaced or deleted at any time. */
     class LevelReader
@@ -108,8 +132,6 @@ private:
 
     std::array<std::vector<HitClip>, DrumPattern::numLanes> hitClips;    // in order
 
-    tracktion::MidiClip::Ptr melodyClip;
-    std::vector<MelodyNote> melodyClipNotes;            // what the clip holds
-    tracktion::Plugin::Ptr melodyInstrument;
-    bool usesBuiltInInstrument = true;
+    std::array<NotePlayer, BeatProject::numChannels - BeatProject::melodyChannel> players;
+    std::shared_ptr<const PianoSamples> grandPiano;    // stays in memory once it has been needed
 };

@@ -30,35 +30,24 @@ namespace
                         sequence.hits[static_cast<size_t> (lane)].push_back (
                             { startTick + bar * pattern.drums.getLengthTicks() + getStepTick (pattern.drums, lane, step), s.velocity });
 
-        for (auto note : pattern.melody.notes)
+        for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
         {
-            if (note.startTick >= loopTicks)
-                continue;
+            for (auto note : pattern.getNotes (channel))
+            {
+                if (note.startTick >= loopTicks)
+                    continue;
 
-            note.lengthTicks = juce::jmin (note.lengthTicks, loopTicks - note.startTick);
-            note.startTick += startTick;
-            sequence.notes.push_back (note);
+                note.lengthTicks = juce::jmin (note.lengthTicks, loopTicks - note.startTick);
+                note.startTick += startTick;
+                sequence.getNotes (channel).push_back (note);
+            }
         }
 
         sequence.lengthTicks = juce::jmax (sequence.lengthTicks, startTick + loopTicks);
     }
 
-    /** Sorts everything, and resolves what sounds twice at once. */
-    void tidy (Sequence& sequence)
+    void tidy (std::vector<MelodyNote>& notes)
     {
-        for (auto& hits : sequence.hits)
-        {
-            // The loudest of the hits at one tick comes first, and is kept.
-            std::sort (hits.begin(), hits.end(), [] (const auto& a, const auto& b)
-            {
-                return a.tick != b.tick ? a.tick < b.tick : a.velocity > b.velocity;
-            });
-
-            hits.erase (std::unique (hits.begin(), hits.end(), [] (const auto& a, const auto& b) { return a.tick == b.tick; }), hits.end());
-        }
-
-        auto& notes = sequence.notes;
-
         // By pitch first, so that notes that could overlap are neighbours. The longest of the notes at one tick is kept.
         std::stable_sort (notes.begin(), notes.end(), [] (const auto& a, const auto& b)
         {
@@ -77,6 +66,24 @@ namespace
                 notes[i - 1].lengthTicks = juce::jmin (notes[i - 1].lengthTicks, notes[i].startTick - notes[i - 1].startTick);
 
         std::stable_sort (notes.begin(), notes.end(), [] (const auto& a, const auto& b) { return a.startTick < b.startTick; });
+    }
+
+    /** Sorts everything, and resolves what sounds twice at once. */
+    void tidy (Sequence& sequence)
+    {
+        for (auto& hits : sequence.hits)
+        {
+            // The loudest of the hits at one tick comes first, and is kept.
+            std::sort (hits.begin(), hits.end(), [] (const auto& a, const auto& b)
+            {
+                return a.tick != b.tick ? a.tick < b.tick : a.velocity > b.velocity;
+            });
+
+            hits.erase (std::unique (hits.begin(), hits.end(), [] (const auto& a, const auto& b) { return a.tick == b.tick; }), hits.end());
+        }
+
+        for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+            tidy (sequence.getNotes (channel));
     }
 }
 

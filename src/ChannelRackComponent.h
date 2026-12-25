@@ -5,7 +5,7 @@
 #include "MixerControls.h"
 #include "TransportControls.h"
 
-/** Channel strips for a beat, with step pads for the drums and a small view of the melody.
+/** Channel strips for a beat, with step pads for the drums and small views of the notes.
 
     The mixer controls report changes through onChannelChange; the owner applies them.
 */
@@ -41,6 +41,7 @@ public:
 
     std::function<void (int lane)> onLoadSample;
     std::function<void (int lane)> onLaneSelected;
+    std::function<void (int channel)> onNotesClicked;
     std::function<void()> onPatternChange;
     std::function<void (int channel, const MixerControls&)> onChannelChange;
 
@@ -49,17 +50,17 @@ public:
     {
         const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
-        label.setText (isEmpty ? (lane == BeatProject::melodyChannel ? "Sine synth" : "No sample") : (isMissing ? "Missing: " : "") + file.getFileName(),
+        label.setText (isEmpty ? (lane == BeatProject::melodyChannel ? "Sine synth" : lane == BeatProject::pianoChannel ? "Grand piano" : "No sample") : (isMissing ? "Missing: " : "") + file.getFileName(),
                        juce::dontSendNotification);
         label.setTooltip (file.getFullPathName());
         label.setColour (juce::Label::textColourId, isEmpty ? Studio::Colours::textMuted
                                                             : (isMissing ? Studio::Colours::error : Studio::Colours::text));
     }
 
-    /** Shows the plugin that plays the melody instead of its sample, or none for an empty name. */
-    void setMelodyPlugin (const juce::String& pluginName)
+    /** Shows the plugin that plays a channel's notes instead of its sample, or none for an empty name. */
+    void setInstrumentPlugin (int channel, const juce::String& pluginName)
     {
-        auto& s = strip (BeatProject::melodyChannel);
+        auto& s = strip (channel);
         s.pluginLabel.setText (pluginName, juce::dontSendNotification);
         s.pluginLabel.setTooltip (pluginName + " plays the notes. It can be changed in the mixer.");
         s.pluginLabel.setVisible (pluginName.isNotEmpty());
@@ -69,10 +70,11 @@ public:
     /** Shows a channel's mixer settings, without calling onChannelChange. The sample is separate. */
     void setMixer (int channel, const ChannelSettings& settings)    { strip (channel).controls->setValues (settings); }
 
-    /** Updates the pads and the melody view after they have been changed elsewhere. */
+    /** Updates the pads and the views of the notes after they have been changed elsewhere. */
     void refresh()
     {
-        repaint (rowBounds (BeatProject::melodyChannel));
+        for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+            repaint (rowBounds (channel));
 
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
         {
@@ -110,6 +112,10 @@ public:
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
             if (rowBounds (lane).contains (event.getPosition()))
                 selectLane (lane);
+
+        for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+            if (rowBounds (channel).contains (event.getPosition()) && onNotesClicked)
+                onNotesClicked (channel);
     }
 
     /** Highlights the step playing in one lane, or none for -1. Repaints only on change. */
@@ -163,7 +169,8 @@ public:
             g.fillRect (x + 1, top, 1, DrumPattern::numLanes * rowBounds (0).getHeight());
         }
 
-        paintMelody (g);
+        for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+            paintNotes (g, channel);
     }
 
     void resized() override
@@ -198,7 +205,7 @@ public:
             row.removeFromLeft (M::sectionGap);
             row.removeFromRight (M::padding);
 
-            if (lane == BeatProject::melodyChannel)
+            if (BeatProject::playsNotes (lane))
                 continue;
 
             // Pads share the remaining width, with a wider gap between beats.
@@ -225,9 +232,10 @@ private:
         std::unique_ptr<MixerControls> controls;
     };
 
-    void paintMelody (juce::Graphics& g)
+    void paintNotes (juce::Graphics& g, int channel)
     {
-        const auto area = rowBounds (BeatProject::melodyChannel)
+        const auto& notes = pattern->getNotes (channel);
+        const auto area = rowBounds (channel)
                               .withLeft (padAt (0, 0).getX())
                               .withRight (padAt (0, DrumPattern::numSteps - 1).getRight())
                               .reduced (0, 5).toFloat();
@@ -236,7 +244,7 @@ private:
         const int loopTicks = pattern->getLengthTicks();
         int lowest = 127, highest = 0;
 
-        for (const auto& note : pattern->melody.notes)
+        for (const auto& note : notes)
         {
             if (note.startTick < loopTicks)
             {
@@ -249,9 +257,9 @@ private:
         const int spare = juce::jmax (0, 12 - (highest - lowest));
         const auto inner = area.reduced (3.0f);
         const float noteHeight = inner.getHeight() / static_cast<float> (highest - lowest + spare + 1);
-        g.setColour (Studio::Colours::lane (BeatProject::melodyChannel));
+        g.setColour (Studio::Colours::lane (channel));
 
-        for (const auto& note : pattern->melody.notes)
+        for (const auto& note : notes)
         {
             if (note.startTick < loopTicks)
             {
@@ -282,6 +290,8 @@ private:
 
         if (lane == BeatProject::melodyChannel)
             s.load->setTooltip ("Load an 808 or other sample to play the notes. It sounds at its own pitch on C3.");
+        else if (lane == BeatProject::pianoChannel)
+            s.load->setTooltip ("Load a sample to play the notes instead of the grand piano. It sounds at its own pitch on C5.");
 
         s.load->onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
         addAndMakeVisible (*s.load);

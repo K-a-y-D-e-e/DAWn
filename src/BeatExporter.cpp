@@ -18,7 +18,7 @@ namespace
     {
         const auto& channel = project.channels[static_cast<size_t> (index)];
 
-        if (channel.muted || (channel.sample == juce::File() && index != BeatProject::melodyChannel))
+        if (channel.muted || (channel.sample == juce::File() && ! BeatProject::playsNotes (index)))
             return false;
 
         if (! channel.soloed)
@@ -26,8 +26,8 @@ namespace
                 if (other.soloed)
                     return false;
 
-        return index == BeatProject::melodyChannel ? ! sequence.notes.empty()
-                                                   : ! sequence.hits[static_cast<size_t> (index)].empty();
+        return BeatProject::playsNotes (index) ? ! sequence.getNotes (index).empty()
+                                               : ! sequence.hits[static_cast<size_t> (index)].empty();
     }
 
     juce::File getStemFile (int channel, const juce::File& master)
@@ -115,8 +115,8 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
         // Muted channels, and those silenced by a solo, are left out.
         if (! audible[static_cast<size_t> (index)])
         {
-            if (index == BeatProject::melodyChannel)
-                sequence.notes.clear();
+            if (BeatProject::playsNotes (index))
+                sequence.getNotes (index).clear();
             else
                 sequence.hits[static_cast<size_t> (index)].clear();
 
@@ -149,9 +149,9 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
     const auto tracks = te::getAudioTracks (*edit);
     const auto end = length;
 
-    for (auto* track : tracks)
+    for (int index = 0; index < tracks.size(); ++index)
     {
-        for (auto* clip : track->getClips())
+        for (auto* clip : tracks[index]->getClips())
         {
             if (auto* wave = dynamic_cast<te::WaveAudioClip*> (clip))
                 wave->setResamplingQuality (te::ResamplingQuality::sincBest);
@@ -159,7 +159,7 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
             // The same end for every file, so that stems line up with the master. A MIDI
             // clip gets time for its last note to fade after it is released.
             if (options.letTailsRingOut)
-                length = juce::jmax (length, clip->isMidi() ? end + te::TimeDuration::fromSeconds (0.25)
+                length = juce::jmax (length, clip->isMidi() ? end + te::TimeDuration::fromSeconds (playback->getReleaseSeconds (index))
                                                             : te::toDuration (clip->getPosition().getEnd()));
         }
     }

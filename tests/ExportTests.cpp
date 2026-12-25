@@ -1,6 +1,9 @@
 #include "TestHelpers.h"
 #include "BeatExporter.h"
 #include "PatternPlayback.h"
+#include "PianoPlugin.h"
+
+#include <complex>
 
 class ExportTests  : public juce::UnitTest
 {
@@ -219,6 +222,79 @@ public:
             expectWithinAbsoluteError (measureFrequency (bass, 73000, 91000), 98.0, 1.0);
         }
 
+        beginTest ("The grand piano plays in time and in tune, on its own channel");
+        {
+            // A chord and single notes, on recorded keys and between them. At 125 BPM a tick is 24 samples.
+            BeatProject song;
+            song.tempoBpm = 125.0;
+            song.patterns[0].piano = { { 960, 960, 48, 100 }, { 960, 960, 55, 100 }, { 960, 960, 64, 100 } };
+            run (song, master, options (1, 48000.0, false, true));
+            const auto stem = temp.folder.getChildFile ("beat - Piano.wav");
+            const auto chord = read (stem).left;
+            expectEquals (static_cast<int> (chord.size()), 92160);
+            expect (BeatExporter::getStemFiles (song, master, options (1, 48000.0, false, true)) == juce::Array<juce::File> { stem });
+            expectLessThan (peak (chord, 0, 23039), 0.0001f);
+            expectGreaterThan (peak (chord, 23040, 23040 + 480), 0.02f);       // within 10 ms
+            expectGreaterThan (peak (chord, 40000, 46080), 0.02f);
+            expectLessThan (peak (chord, 46080 + 36000, 92160), 0.0001f);      // silent 0.75 s after the end
+
+            for (const int note : { 48, 55, 64 })
+                expectWithinAbsoluteError (measureCents (chord, 26000, 46000, note), 0.0, 12.0);
+
+            for (const int note : { 33, 59, 60, 61, 62, 84 })
+            {
+                song.patterns[0].piano = { { 0, 3840, note, 80 } };
+                run (song, master, options (1, 48000.0, false, true));
+                expectWithinAbsoluteError (measureCents (read (stem).left, 4000, 52000, note), 0.0, 12.0);
+            }
+
+            // The tail of the last note is not cut.
+            song.patterns[0].piano = { { 2880, 960, 60, 100 } };
+            run (song, master, options (1, 48000.0, true, true));
+            const auto tail = read (stem).left;
+            expectEquals (static_cast<int> (tail.size()), 92160 + 36000);
+            expectLessThan (std::abs (tail.back()), 0.0001f);
+        }
+
+        beginTest ("The piano gets louder with every step of velocity, also from one recording to the next");
+        {
+            BeatProject song;
+            song.tempoBpm = 125.0;
+            const std::vector<int> velocities { 1, 20, 40, 50, 51, 60, 76, 77, 92, 104, 105, 127 };
+
+            for (const int note : { 36, 60, 67, 79 })
+            {
+                double last = -200.0;
+
+                for (const int velocity : velocities)
+                {
+                    song.patterns[0].piano = { { 0, 960, note, velocity } };
+                    run (song, master, options (1, 48000.0, false, false));
+                    const auto audio = read (master);
+                    double energy = 0.0;
+
+                    for (size_t i = 0; i < 24000; ++i)
+                        energy += static_cast<double> (audio.left[i] * audio.left[i] + audio.right[i] * audio.right[i]);
+
+                    const double level = 10.0 * std::log10 (energy / 48000.0);
+                    expectGreaterThan (level, last - 1.5);    // two recordings are never exactly alike
+                    last = level;
+                }
+
+                expectWithinAbsoluteError (last, -20.0, 8.0);
+            }
+        }
+
+        beginTest ("The piano channel plays a sample instead, if it has one");
+        {
+            BeatProject song;
+            song.tempoBpm = 125.0;
+            song.channels[BeatProject::pianoChannel].sample = TestHelpers::writeSample (temp.folder.getChildFile ("keys.wav"), 0.5f, 3.0, 48000.0, 261.63);
+            song.patterns[0].piano = { { 0, 3840, PatternPlayback::pianoSampleRootNote + 12, 100 } };
+            run (song, master, options (1, 48000.0, false, false));
+            expectWithinAbsoluteError (measureFrequency (read (master).left, 1000, 60000), 523.3, 2.0);
+        }
+
         beginTest ("A song plays its patterns where the playlist has them");
         {
             auto song = project;
@@ -329,6 +405,32 @@ private:
         }
 
         return count > 1 ? 48000.0 * (count - 1) / (last - first) : 0.0;
+    }
+
+    /** How far the strongest frequency near a note is from that note. */
+    static double measureCents (const std::vector<float>& audio, int start, int end, int note)
+    {
+        double best = 0.0, strongest = 0.0;
+
+        for (int cents = -80; cents <= 80; cents += 2)
+        {
+            const double step = juce::MathConstants<double>::twoPi * juce::MidiMessage::getMidiNoteInHertz (note) * std::exp2 (cents / 1200.0) / 48000.0;
+            std::complex<double> sum;
+
+            for (int i = start; i < juce::jmin (end, static_cast<int> (audio.size())); ++i)
+            {
+                const double window = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * (i - start) / (end - start));
+                sum += window * static_cast<double> (audio[static_cast<size_t> (i)]) * std::polar (1.0, step * i);
+            }
+
+            if (std::abs (sum) > strongest)
+            {
+                strongest = std::abs (sum);
+                best = cents;
+            }
+        }
+
+        return strongest > 0.0 ? best : 1000.0;
     }
 
     BeatExporter::Outcome run (const BeatProject& project, const juce::File& file, const ExportOptions& options)

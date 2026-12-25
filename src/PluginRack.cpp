@@ -169,7 +169,7 @@ void PluginRack::setBypassed (int channel, int index, bool bypassed)
         slot.plugin->setEnabled (! bypassed);
 }
 
-juce::Result PluginRack::setInstrument (const juce::PluginDescription& description)
+juce::Result PluginRack::setInstrument (int channel, const juce::PluginDescription& description)
 {
     juce::String error;
     const auto slot = load ({ description, {}, false }, error);
@@ -177,21 +177,23 @@ juce::Result PluginRack::setInstrument (const juce::PluginDescription& descripti
     if (slot.plugin == nullptr)
         return juce::Result::fail (error);
 
-    removeInstrument();
-    playback.setBuiltInInstrumentEnabled (false);
-    instrument = slot;
-    getPluginList (BeatProject::melodyChannel)->insertPlugin (slot.plugin, 0, nullptr);
+    removeInstrument (channel);
+    playback.setBuiltInInstrumentEnabled (channel, false);
+    instruments[static_cast<size_t> (channel)] = slot;
+    getPluginList (channel)->insertPlugin (slot.plugin, 0, nullptr);
     return juce::Result::ok();
 }
 
-void PluginRack::removeInstrument()
+void PluginRack::removeInstrument (int channel)
 {
+    auto& instrument = instruments[static_cast<size_t> (channel)];
+
     if (! instrument)
         return;
 
     remove (*instrument);
     instrument.reset();
-    playback.setBuiltInInstrumentEnabled (true);
+    playback.setBuiltInInstrumentEnabled (channel, true);
 }
 
 void PluginRack::clear()
@@ -204,7 +206,8 @@ void PluginRack::clear()
         slots.clear();
     }
 
-    removeInstrument();
+    for (int channel = 0; channel < numChannels; ++channel)
+        removeInstrument (channel);
 }
 
 juce::StringArray PluginRack::restore (const BeatProject& project)
@@ -235,15 +238,21 @@ juce::StringArray PluginRack::restore (const BeatProject& project)
         }
     }
 
-    if (const auto& state = project.channels[BeatProject::melodyChannel].instrument)
+    for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
     {
+        const auto& state = project.channels[static_cast<size_t> (channel)].instrument;
+
+        if (! state)
+            continue;
+
+        auto& instrument = instruments[static_cast<size_t> (channel)];
         instrument = restoreSlot (*state);
 
         // While the instrument is missing, the notes play as they would without it.
         if (instrument->plugin != nullptr)
         {
-            playback.setBuiltInInstrumentEnabled (false);
-            getPluginList (BeatProject::melodyChannel)->insertPlugin (instrument->plugin, 0, nullptr);
+            playback.setBuiltInInstrumentEnabled (channel, false);
+            getPluginList (channel)->insertPlugin (instrument->plugin, 0, nullptr);
         }
     }
 
@@ -274,11 +283,15 @@ void PluginRack::writeTo (BeatProject& project)
             states.push_back (update (slot));
     }
 
-    auto& saved = project.channels[BeatProject::melodyChannel].instrument;
-    saved.reset();
+    for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+    {
+        auto& instrument = instruments[static_cast<size_t> (channel)];
+        auto& saved = project.channels[static_cast<size_t> (channel)].instrument;
+        saved.reset();
 
-    if (instrument)
-        saved = update (*instrument);
+        if (instrument)
+            saved = update (*instrument);
+    }
 }
 
 void PluginRack::showWindow (const Slot& slot)
@@ -311,7 +324,7 @@ double PluginRack::getTailSeconds() const
             tail += getTail (slot);
 
         // Synths rarely report how long their notes take to fade.
-        if (channel == BeatProject::melodyChannel && instrument && instrument->plugin != nullptr)
+        if (const auto& instrument = instruments[static_cast<size_t> (channel)]; instrument && instrument->plugin != nullptr)
             tail += juce::jmax (2.0, getTail (*instrument));
 
         (channel == masterChannel ? master : longest) = juce::jmax (channel == masterChannel ? master : longest, tail);

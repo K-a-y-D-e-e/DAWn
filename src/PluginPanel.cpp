@@ -76,7 +76,7 @@ private:
 PluginPanel::PluginPanel (tracktion::Engine& e, PluginRack& r)  : engine (e), rack (r)
 {
     addButton.onClick = [this] { showMenu (addButton, false); };
-    instrumentButton.setTooltip ("Play the notes with a plugin instead of the sample or the sine synth");
+    instrumentButton.setTooltip ("Play the notes with a plugin instead of the sample or the built-in instrument");
     instrumentButton.onClick = [this] { showMenu (instrumentButton, true); };
     manageButton.setTooltip ("Scan for VST3 plugins, and see the ones that were found");
     manageButton.onClick = [this] { if (onManagePlugins) onManagePlugins (false); };
@@ -118,13 +118,13 @@ void PluginPanel::refresh()
         });
     };
 
-    const bool playsMelody = channel == BeatProject::melodyChannel;
+    const bool playsNotes = BeatProject::playsNotes (channel);
 
-    if (const auto& instrument = rack.getInstrument(); playsMelody && instrument)
+    if (const auto& instrument = rack.getInstrument (channel); playsNotes && instrument)
     {
         instrumentRow = std::make_unique<Row> (*instrument, false, false);
-        instrumentRow->onOpen = [this] { if (rack.getInstrument()) PluginRack::showWindow (*rack.getInstrument()); };
-        instrumentRow->onRemove = [this, later] { later ([this] { rack.removeInstrument(); }); };
+        instrumentRow->onOpen = [this] { if (rack.getInstrument (channel)) PluginRack::showWindow (*rack.getInstrument (channel)); };
+        instrumentRow->onRemove = [this, later, clicked = channel] { later ([this, clicked] { rack.removeInstrument (clicked); }); };
         addAndMakeVisible (*instrumentRow);
     }
 
@@ -141,7 +141,7 @@ void PluginPanel::refresh()
         rows.push_back (std::move (row));
     }
 
-    instrumentButton.setVisible (playsMelody && instrumentRow == nullptr);
+    instrumentButton.setVisible (playsNotes && instrumentRow == nullptr);
     addButton.setVisible (static_cast<int> (slots.size()) < PluginRack::maxEffects);
     resized();
     repaint();
@@ -183,7 +183,7 @@ void PluginPanel::showMenu (juce::Component& button, bool isForInstrument)
 
 void PluginPanel::pluginChosen (const juce::PluginDescription& description, bool isForInstrument)
 {
-    const auto result = isForInstrument ? rack.setInstrument (description) : rack.addEffect (channel, description);
+    const auto result = isForInstrument ? rack.setInstrument (channel, description) : rack.addEffect (channel, description);
     refresh();
 
     if (result.failed())
@@ -194,7 +194,7 @@ void PluginPanel::pluginChosen (const juce::PluginDescription& description, bool
         return;
     }
 
-    PluginRack::showWindow (isForInstrument ? *rack.getInstrument() : rack.getEffects (channel).back());
+    PluginRack::showWindow (isForInstrument ? *rack.getInstrument (channel) : rack.getEffects (channel).back());
 }
 
 void PluginPanel::paint (juce::Graphics& g)

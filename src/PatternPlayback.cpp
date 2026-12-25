@@ -1,5 +1,6 @@
 #include "PatternPlayback.h"
 #include "BassPlugin.h"
+#include "PianoPlugin.h"
 
 namespace te = tracktion;
 
@@ -65,7 +66,7 @@ PatternPlayback::PatternPlayback (te::Edit& e)  : edit (e)
         if (track->getVolumePlugin() == nullptr)
             track->pluginList.addDefaultTrackPlugins (false);
 
-    createMelodyInstrument();
+    createInstrument (BeatProject::melodyChannel);
 }
 
 te::AudioTrack* PatternPlayback::getTrack (int channel) const
@@ -179,8 +180,8 @@ juce::Result PatternPlayback::setSample (int channel, const juce::File& file)
 
     samples[static_cast<size_t> (channel)] = file;
 
-    if (channel == BeatProject::melodyChannel)
-        createMelodyInstrument();
+    if (BeatProject::playsNotes (channel))
+        removeInstrument (channel);
 
     return juce::Result::ok();
 }
@@ -191,8 +192,8 @@ bool PatternPlayback::restoreSample (int channel, const juce::File& file)
 
     samples[static_cast<size_t> (channel)] = file;
 
-    if (channel == BeatProject::melodyChannel)
-        createMelodyInstrument();
+    if (BeatProject::playsNotes (channel))
+        removeInstrument (channel);
 
     return file == juce::File() || isReadable (file);
 }
@@ -203,46 +204,96 @@ bool PatternPlayback::isReadable (const juce::File& file) const
     return file.existsAsFile() && audio.isValid() && audio.getLength() > 0.0;
 }
 
-void PatternPlayback::createMelodyInstrument()
+bool PatternPlayback::playsGrandPiano (int channel) const
 {
-    auto* track = getTrack (BeatProject::melodyChannel);
-
-    if (track == nullptr)
-        return;
-
-    if (melodyInstrument != nullptr)
-        melodyInstrument->deleteFromParent();
-
-    melodyInstrument = nullptr;
-
-    if (! usesBuiltInInstrument)
-        return;
-
-    edit.engine.getPluginManager().createBuiltInType<BassPlugin>();    // does nothing if it is known already
-    melodyInstrument = edit.getPluginCache().createNewPlugin (BassPlugin::xmlTypeName, {});
-
-    // Without a sample it plays a sine. With an unreadable one it is silent, as drums are.
-    if (auto* bass = dynamic_cast<BassPlugin*> (melodyInstrument.get()))
-        if (const auto file = samples[BeatProject::melodyChannel]; file != juce::File())
-            bass->loadSample (file, sampleRootNote);
-
-    if (melodyInstrument != nullptr)
-        track->pluginList.insertPlugin (melodyInstrument, 0, nullptr);
+    return channel == BeatProject::pianoChannel && getSample (channel) == juce::File();
 }
 
-void PatternPlayback::setBuiltInInstrumentEnabled (bool enabled)
+double PatternPlayback::getReleaseSeconds (int channel) const
+{
+    return playsGrandPiano (channel) ? PianoPlugin::releaseSeconds : 0.25;
+}
+
+void PatternPlayback::removeInstrument (int channel)
+{
+    auto& player = getPlayer (channel);
+    player.isSoundMissing = false;
+
+    if (player.instrument != nullptr)
+        player.instrument->deleteFromParent();
+
+    player.instrument = nullptr;
+}
+
+void PatternPlayback::createInstrument (int channel)
+{
+    removeInstrument (channel);
+    auto* track = getTrack (channel);
+    auto& player = getPlayer (channel);
+
+    if (track == nullptr || ! player.usesBuiltInInstrument)
+        return;
+
+    auto& manager = edit.engine.getPluginManager();
+
+    if (playsGrandPiano (channel))
+    {
+        manager.createBuiltInType<PianoPlugin>();    // does nothing if it is known already
+        player.instrument = edit.getPluginCache().createNewPlugin (PianoPlugin::xmlTypeName, {});
+
+        if (auto* piano = dynamic_cast<PianoPlugin*> (player.instrument.get()))
+        {
+            if (grandPiano == nullptr)
+                grandPiano = PianoSamples::load();
+
+            player.isSoundMissing = grandPiano == nullptr;
+            piano->setSamples (grandPiano);
+        }
+    }
+    else
+    {
+        manager.createBuiltInType<BassPlugin>();
+        player.instrument = edit.getPluginCache().createNewPlugin (BassPlugin::xmlTypeName, {});
+
+        // Without a sample it plays a sine. With an unreadable one it is silent, as drums are.
+        if (auto* bass = dynamic_cast<BassPlugin*> (player.instrument.get()))
+            if (const auto file = getSample (channel); file != juce::File())
+                bass->loadSample (file, channel == BeatProject::pianoChannel ? pianoSampleRootNote : sampleRootNote);
+    }
+
+    if (player.instrument != nullptr)
+        track->pluginList.insertPlugin (player.instrument, 0, nullptr);
+}
+
+void PatternPlayback::prepareInstrument (int channel)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (std::exchange (usesBuiltInInstrument, enabled) != enabled)
-        createMelodyInstrument();
+    if (const auto& player = getPlayer (channel); player.usesBuiltInInstrument && player.instrument == nullptr)
+        createInstrument (channel);
 }
 
-void PatternPlayback::audition (int note, int velocity)
+void PatternPlayback::setBuiltInInstrumentEnabled (int channel, bool enabled)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (auto* track = getTrack (BeatProject::melodyChannel))
+    if (std::exchange (getPlayer (channel).usesBuiltInInstrument, enabled) == enabled)
+        return;
+
+    // The grand piano waits until it is needed.
+    if (enabled && ! playsGrandPiano (channel))
+        createInstrument (channel);
+    else
+        removeInstrument (channel);
+}
+
+void PatternPlayback::audition (int channel, int note, int velocity)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    prepareInstrument (channel);
+
+    if (auto* track = getTrack (channel))
         track->playGuideNote (note, te::MidiChannel (1), velocity, true, true);
 }
 
@@ -250,40 +301,44 @@ void PatternPlayback::stopAudition()
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (auto* track = getTrack (BeatProject::melodyChannel))
-        track->turnOffGuideNotes();
+    for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+        if (auto* track = getTrack (channel))
+            track->turnOffGuideNotes();
 }
 
-void PatternPlayback::updateMelodyClip (const std::vector<MelodyNote>& notes, te::TimePosition loopEnd)
+void PatternPlayback::updateNoteClip (int channel, const std::vector<MelodyNote>& notes, te::TimePosition loopEnd)
 {
+    auto& [clip, clipNotes, instrument, usesBuiltInInstrument, isSoundMissing] = getPlayer (channel);
+
     if (notes.empty())
     {
-        if (melodyClip != nullptr)
-            melodyClip->removeFromParent();
+        if (clip != nullptr)
+            clip->removeFromParent();
 
-        melodyClip = nullptr;
+        clip = nullptr;
         return;
     }
 
+    prepareInstrument (channel);
     const te::TimeRange time { te::TimePosition(), loopEnd };
 
-    if (melodyClip == nullptr)
+    if (clip == nullptr)
     {
-        melodyClip = getTrack (BeatProject::melodyChannel)->insertMIDIClip (BeatProject::melodyChannelName, time, nullptr);
-        melodyClipNotes.clear();
+        clip = getTrack (channel)->insertMIDIClip (BeatProject::getChannelName (channel), time, nullptr);
+        clipNotes.clear();
 
-        if (melodyClip == nullptr)
+        if (clip == nullptr)
             return;
     }
-    else if (melodyClip->getPosition().time != time)
+    else if (clip->getPosition().time != time)
     {
-        melodyClip->setPosition ({ time, {} });
+        clip->setPosition ({ time, {} });
     }
 
-    if (notes == melodyClipNotes)
+    if (notes == clipNotes)
         return;
 
-    auto& sequence = melodyClip->getSequence();
+    auto& sequence = clip->getSequence();
     sequence.clear (nullptr);
 
     for (const auto& n : notes)
@@ -292,7 +347,7 @@ void PatternPlayback::updateMelodyClip (const std::vector<MelodyNote>& notes, te
                           n.velocity, 0, nullptr);
 
     addGlides (sequence, notes);
-    melodyClipNotes = notes;
+    clipNotes = notes;
 }
 
 void PatternPlayback::updateHitClips (int lane, const std::vector<Sequence::Hit>& hits, double sampleLength,
@@ -421,13 +476,24 @@ PatternPlayback::UpdateResult PatternPlayback::update (const Sequence& sequence)
         updateHitClips (lane, hits, length, unreadableSamples);
     }
 
-    const auto melodySample = samples[BeatProject::melodyChannel];
+    bool isPianoMissing = false;
 
-    if (usesBuiltInInstrument && ! sequence.notes.empty() && melodySample != juce::File() && ! isReadable (melodySample))
-        unreadableSamples.addIfNotAlreadyThere (melodySample.getFileName());
+    for (int channel = BeatProject::melodyChannel; channel < BeatProject::numChannels; ++channel)
+    {
+        const auto& notes = sequence.getNotes (channel);
+        const auto file = getSample (channel);
 
-    tracks[BeatProject::melodyChannel]->setName (BeatProject::melodyChannelName);
-    updateMelodyClip (sequence.notes, loopEnd);
+        tracks[channel]->setName (BeatProject::getChannelName (channel));
+        updateNoteClip (channel, notes, loopEnd);
+
+        if (notes.empty() || ! getPlayer (channel).usesBuiltInInstrument)
+            continue;
+
+        isPianoMissing = isPianoMissing || getPlayer (channel).isSoundMissing;
+
+        if (file != juce::File() && ! isReadable (file))
+            unreadableSamples.addIfNotAlreadyThere (file.getFileName());
+    }
 
     // Builds the playback graph and opens the samples now. Otherwise that would happen
     // when Play is pressed, and the first hit would be cut short. Does nothing in an
@@ -436,6 +502,9 @@ PatternPlayback::UpdateResult PatternPlayback::update (const Sequence& sequence)
 
     if (! unreadableSamples.isEmpty())
         return { "Cannot read: " + unreadableSamples.joinIntoString (", "), true };
+
+    if (isPianoMissing)
+        return { "The sounds of the grand piano are missing. The instruments folder has to be next to the app.", true };
 
     if (! lanesWithoutSample.isEmpty())
         return { "Load a sample to hear: " + lanesWithoutSample.joinIntoString (", "), false };

@@ -25,7 +25,7 @@ struct ChannelSettings
     bool muted = false;
     bool soloed = false;
     std::vector<PluginState> effects {};        // in the order that the sound passes through them
-    std::optional<PluginState> instrument {};   // plays the notes instead of the sample; melody channel only
+    std::optional<PluginState> instrument {};   // plays the notes instead of the sample; only for channels that play notes
 };
 
 /** A named pattern: what the Channel Rack and Piano Roll edit, and the playlist arranges. */
@@ -33,10 +33,15 @@ struct BeatPattern
 {
     juce::String name { "Pattern 1" };
     DrumPattern drums;
-    Melody melody;
+    Melody melody;                      // the bass, and the length of the loop
+    std::vector<MelodyNote> piano {};   // over the same loop
 
     /** One loop: the melody's length, with the drums repeated underneath. */
     int getLengthTicks() const    { return melody.bars * drums.getLengthTicks(); }
+
+    /** The notes of a channel for which BeatProject::playsNotes() is true. */
+    std::vector<MelodyNote>& getNotes (int channel);
+    const std::vector<MelodyNote>& getNotes (int channel) const;
 
     bool isEmpty() const
     {
@@ -45,7 +50,7 @@ struct BeatPattern
                 if (step.enabled)
                     return false;
 
-        return melody.notes.empty();
+        return melody.notes.empty() && piano.empty();
     }
 };
 
@@ -69,17 +74,24 @@ struct BeatProject
 {
     static constexpr double minTempoBpm = 20.0, maxTempoBpm = 300.0;
 
-    // One channel for each drum lane, then the one that plays the melody.
+    // One channel for each drum lane, then the ones that play notes.
     static constexpr int melodyChannel = DrumPattern::numLanes;
-    static constexpr int numChannels = melodyChannel + 1;
-    static constexpr auto melodyChannelId = "bass";       // used in saved files
-    static constexpr auto melodyChannelName = "808 Bass";
+    static constexpr int pianoChannel = melodyChannel + 1;
+    static constexpr int numChannels = pianoChannel + 1;
+
+    static constexpr bool playsNotes (int channel)    { return channel >= melodyChannel && channel < numChannels; }
 
     static constexpr int maxPatterns = 99;
 
     static juce::String getChannelName (int channel)
     {
-        return channel == melodyChannel ? melodyChannelName : DrumPattern().getLane (channel).name;
+        return channel == melodyChannel ? "808 Bass" : channel == pianoChannel ? "Piano" : DrumPattern().getLane (channel).name;
+    }
+
+    /** As used in saved files. */
+    static juce::String getChannelId (int channel)
+    {
+        return channel == melodyChannel ? "bass" : channel == pianoChannel ? "piano" : DrumPattern().getLane (channel).id;
     }
 
     /** Also removes its clips. The last pattern cannot be removed. */
@@ -105,3 +117,14 @@ struct BeatProject
     std::vector<PlaylistClip> playlist;
     std::array<ChannelSettings, numChannels> channels;
 };
+
+inline std::vector<MelodyNote>& BeatPattern::getNotes (int channel)
+{
+    jassert (BeatProject::playsNotes (channel));
+    return channel == BeatProject::pianoChannel ? piano : melody.notes;
+}
+
+inline const std::vector<MelodyNote>& BeatPattern::getNotes (int channel) const
+{
+    return const_cast<BeatPattern*> (this)->getNotes (channel);
+}
