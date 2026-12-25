@@ -34,7 +34,7 @@ MODE_NAMES: dict[str, Mode] = {
     "phrygian": "phrygian",
 }
 KEY_PATTERN = re.compile(
-    r"(?<![A-Za-z])([A-Ga-g])\s?(#|♯|b|♭|sharp|flat)?\s?(minor|min|major|maj|dorian|phrygian|m)(?![A-Za-z])"
+    r"(?<![A-Za-z])([A-Ga-g])\s?(#|♯|b|♭|sharp|flat)?\s?((?i:minor|min|major|maj|dorian|phrygian)|m)(?![A-Za-z])"
 )
 
 
@@ -66,12 +66,12 @@ def find_key(prompt: str) -> tuple[Root, Mode] | None:
         letter, accidental, quality = match.groups()
 
         # "a major" and "a minor" are more often ordinary words than the key of A.
-        if letter == "a" and not accidental and not re.search(r"(key of|in)\s*$", prompt[: match.start()], re.I):
+        if letter == "a" and not accidental and not re.search(r"\b(key of|in)\s*$", prompt[: match.start()], re.I):
             continue
 
         index = ROOTS.index(letter.upper())  # type: ignore[arg-type]
         index += {"#": 1, "♯": 1, "sharp": 1, "b": -1, "♭": -1, "flat": -1}.get(accidental or "", 0)
-        return ROOTS[index % 12], MODE_NAMES[quality]
+        return ROOTS[index % 12], MODE_NAMES[quality.lower()]
 
     return None
 

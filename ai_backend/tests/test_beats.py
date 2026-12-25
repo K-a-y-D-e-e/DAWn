@@ -79,6 +79,10 @@ def test_prompt_words_are_followed():
         ("a major banger", None),
         ("a minimal beat", None),
         ("dam good", None),
+        ("trap in C Minor", ("C", "minor")),
+        ("D MAJOR house", ("D", "major")),
+        ("remain a minor detail", None),
+        ("in A minor", ("A", "minor")),
     ],
 )
 def test_find_key(prompt, key):
