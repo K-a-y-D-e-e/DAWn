@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "BeatExporter.h"
+#include "PatternPlayback.h"
 
 class ExportTests  : public juce::UnitTest
 {
@@ -118,6 +119,50 @@ public:
             expect (run (loud, master, { 1, 48000.0, false, false }).clipped.contains (master));
         }
 
+        beginTest ("Melody notes play in time, in tune and for their length");
+        {
+            // At 125 BPM a tick is 24 samples. The loop is two bars, and the drums repeat under it.
+            auto song = project;
+            song.channels[1].sample = juce::File();
+            song.melody.bars = 2;
+            song.melody.notes = { { 960, 960, PatternPlayback::sampleRootNote, 100 },
+                                  { 4800, 480, PatternPlayback::sampleRootNote + 12, 100 },
+                                  { 7560, 480, PatternPlayback::sampleRootNote, 100 },     // cut at the end of the loop
+                                  { 9000, 480, PatternPlayback::sampleRootNote, 100 } };   // beyond it
+
+            const auto stem = temp.folder.getChildFile ("beat - 808 Bass.wav");
+
+            for (const bool useSample : { true, false })
+            {
+                song.channels[BeatProject::melodyChannel].sample
+                    = useSample ? TestHelpers::writeSample (temp.folder.getChildFile ("808.wav"), 0.5f, 3.0, 48000.0, 65.406) : juce::File();
+
+                expectEquals (run (song, master, { 2, 48000.0, false, true }).files.size(), 3);
+                const auto bass = read (stem).left;
+                expectEquals (static_cast<int> (bass.size()), 4 * 92160);
+
+                // Sound starts within 1 ms, and stops within 60 ms of the note's end.
+                for (const int loop : { 0, 2 * 92160 })
+                {
+                    for (const auto [start, end] : { std::pair (23040, 46080), std::pair (115200, 126720), std::pair (181440, 184320) })
+                    {
+                        expectLessThan (peak (bass, loop + start - 1000, loop + start - 1), 0.001f);
+                        expectGreaterThan (peak (bass, loop + start, loop + start + (useSample ? 48 : 480)), 0.02f);
+                        expectGreaterThan (peak (bass, loop + end - 1000, loop + end), 0.05f);
+
+                        if (end < 184320)
+                            expectLessThan (peak (bass, loop + end + 2880, loop + end + 4000), 0.02f);
+                    }
+                }
+
+                expectWithinAbsoluteError (measureFrequency (bass, 25000, 45000), 65.4, 1.5);
+                expectWithinAbsoluteError (measureFrequency (bass, 116000, 126000), 130.8, 3.0);
+
+                const auto kick = TestHelpers::findHits (read (temp.folder.getChildFile ("beat - Kick.wav")).left);
+                expectEquals (static_cast<int> (kick.size()), 8);
+            }
+        }
+
         beginTest ("Failures leave an existing file alone");
         {
             const auto before = read (master).left;
@@ -169,6 +214,36 @@ private:
 
         return { reader->sampleRate, static_cast<int> (reader->bitsPerSample), static_cast<int> (reader->numChannels),
                  channel (0), channel (1) };
+    }
+
+    static float peak (const std::vector<float>& audio, int start, int end)
+    {
+        float result = 0.0f;
+
+        for (int i = juce::jmax (0, start); i < juce::jmin (end, static_cast<int> (audio.size())); ++i)
+            result = juce::jmax (result, std::abs (audio[static_cast<size_t> (i)]));
+
+        return result;
+    }
+
+    /** From the time between the first and last upward zero crossings. */
+    static double measureFrequency (const std::vector<float>& audio, int start, int end)
+    {
+        int first = -1, last = -1, count = 0;
+
+        for (int i = start + 1; i < juce::jmin (end, static_cast<int> (audio.size())); ++i)
+        {
+            if (audio[static_cast<size_t> (i - 1)] < 0.0f && audio[static_cast<size_t> (i)] >= 0.0f)
+            {
+                if (first < 0)
+                    first = i;
+
+                last = i;
+                ++count;
+            }
+        }
+
+        return count > 1 ? 48000.0 * (count - 1) / (last - first) : 0.0;
     }
 
     BeatExporter::Outcome run (const BeatProject& project, const juce::File& file, const ExportOptions& options)

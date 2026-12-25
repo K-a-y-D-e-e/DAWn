@@ -1,10 +1,13 @@
 #include "ProjectSerializer.h"
 #include "PatternSerializer.h"
 
+#include <cmath>
+
 namespace
 {
     constexpr auto schemaName = "ai-daw.project";
     constexpr int schemaVersion = 1;
+    constexpr int maxMelodyTicks = Melody::maxBars * DrumPattern::numSteps * 3840;    // with the longest step length
 
     juce::Result fail (const juce::String& message)    { return juce::Result::fail (message); }
 
@@ -77,6 +80,73 @@ namespace
         return juce::Result::ok();
     }
 
+    const char* getChannelId (const DrumPattern& pattern, int channel)
+    {
+        return channel == BeatProject::melodyChannel ? BeatProject::melodyChannelId : pattern.getLane (channel).id;
+    }
+
+    bool readInt (const juce::var& value, int minimum, int maximum, int& result)
+    {
+        double number = 0.0;
+
+        if (! readNumber (value, minimum, maximum, number) || ! juce::exactlyEqual (std::floor (number), number))
+            return false;
+
+        result = static_cast<int> (number);
+        return true;
+    }
+
+    juce::var melodyToVar (const Melody& melody)
+    {
+        juce::Array<juce::var> events;
+
+        for (const auto& note : melody.notes)
+        {
+            auto* object = new juce::DynamicObject();
+            object->setProperty ("type", "note");
+            object->setProperty ("start_tick", note.startTick);
+            object->setProperty ("duration_ticks", note.lengthTicks);
+            object->setProperty ("note", note.note);
+            object->setProperty ("velocity", note.velocity);
+            events.add (juce::var (object));
+        }
+
+        auto* root = new juce::DynamicObject();
+        root->setProperty ("bars", melody.bars);
+        root->setProperty ("events", events);
+        return juce::var (root);
+    }
+
+    juce::Result readMelody (const juce::var& source, Melody& melody)
+    {
+        if (source.isVoid())
+            return juce::Result::ok();   // saved before there was a piano roll
+
+        if (! readInt (source["bars"], 1, Melody::maxBars, melody.bars))
+            return fail ("melody bars must be 1-8.");
+
+        const auto* events = source["events"].getArray();
+
+        if (events == nullptr)
+            return fail ("The melody has no events.");
+
+        for (const auto& event : *events)
+        {
+            MelodyNote note;
+
+            if (event["type"] != juce::var ("note")
+                 || ! readInt (event["start_tick"], 0, maxMelodyTicks - 1, note.startTick)
+                 || ! readInt (event["duration_ticks"], 1, maxMelodyTicks, note.lengthTicks)
+                 || ! readInt (event["note"], 0, 127, note.note)
+                 || ! readInt (event["velocity"], 1, 127, note.velocity))
+                return fail ("The melody has an invalid note.");
+
+            melody.notes.push_back (note);
+        }
+
+        return juce::Result::ok();
+    }
+
     juce::Result readChannel (const juce::var& source, const juce::File& projectFile, ChannelSettings& channel)
     {
         if (const auto result = readSample (source["sample"], projectFile, channel.sample); result.failed())
@@ -112,6 +182,9 @@ namespace
         if (const auto result = PatternSerializer::fromVar (source["pattern"], loaded.pattern); result.failed())
             return result;
 
+        if (const auto result = readMelody (source["melody"], loaded.melody); result.failed())
+            return result;
+
         const auto* channels = source["channels"].getArray();
 
         if (channels == nullptr)
@@ -122,9 +195,10 @@ namespace
         for (const auto& channel : *channels)
         {
             const auto id = channel["id"].toString();
-            const int lane = PatternSerializer::findLane (loaded.pattern, id);
+            const int index = id == BeatProject::melodyChannelId ? BeatProject::melodyChannel
+                                                                : PatternSerializer::findLane (loaded.pattern, id);
 
-            if (lane < 0)
+            if (index < 0)
                 return fail ("Unknown or missing channel id.");
 
             if (seenIds.contains (id))
@@ -132,7 +206,7 @@ namespace
 
             seenIds.add (id);
 
-            if (const auto result = readChannel (channel, projectFile, loaded.channels[static_cast<size_t> (lane)]); result.failed())
+            if (const auto result = readChannel (channel, projectFile, loaded.channels[static_cast<size_t> (index)]); result.failed())
                 return fail ("Channel '" + id + "': " + result.getErrorMessage());
         }
 
@@ -147,12 +221,12 @@ namespace ProjectSerializer
     {
         juce::Array<juce::var> channels;
 
-        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+        for (int i = 0; i < BeatProject::numChannels; ++i)
         {
-            const auto& channel = project.channels[static_cast<size_t> (lane)];
+            const auto& channel = project.channels[static_cast<size_t> (i)];
 
             auto* object = new juce::DynamicObject();
-            object->setProperty ("id", juce::String (project.pattern.getLane (lane).id));
+            object->setProperty ("id", juce::String (getChannelId (project.pattern, i)));
             object->setProperty ("sample", sampleToVar (channel.sample, projectFile));
             object->setProperty ("volume_db", channel.volumeDb);
             object->setProperty ("pan", channel.pan);
@@ -167,6 +241,7 @@ namespace ProjectSerializer
         root->setProperty ("tempo_bpm", project.tempoBpm);
         root->setProperty ("channels", channels);
         root->setProperty ("pattern", PatternSerializer::toVar (project.pattern));
+        root->setProperty ("melody", melodyToVar (project.melody));
         return juce::JSON::toString (juce::var (root));
     }
 

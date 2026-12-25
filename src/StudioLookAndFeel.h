@@ -33,8 +33,8 @@ namespace Studio
         /** One restrained identification colour per channel. */
         inline juce::Colour lane (int index)
         {
-            const juce::uint32 colours[] { 0xffb8665c, 0xffb39657, 0xff5c9a8b, 0xff6b83ad };
-            return juce::Colour (colours[static_cast<size_t> (index) % 4]);
+            const juce::uint32 colours[] { 0xffb8665c, 0xffb39657, 0xff5c9a8b, 0xff6b83ad, 0xff9a78b0 };
+            return juce::Colour (colours[static_cast<size_t> (index) % 5]);
         }
     }
 

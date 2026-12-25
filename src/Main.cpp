@@ -1,7 +1,7 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
-#include "DockPlaceholder.h"
 #include "ExportOptionsComponent.h"
+#include "PianoRollComponent.h"
 #include "StepEditorComponent.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
@@ -89,24 +89,28 @@ namespace
                            private juce::Timer
     {
     public:
-        MainComponent (EngineHost& host, DrumPattern& patternToEdit)
-            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit), stepEditor (patternToEdit),
+        explicit MainComponent (EngineHost& host)
+            : engineHost (host), channelRack (pattern, melody), stepEditor (pattern), pianoRoll (melody),
               exporter (host.getEngine())
         {
             if (auto* edit = host.getEdit())
                 playback = std::make_unique<PatternPlayback> (*edit);
 
             channelRack.onLoadSample = [this] (int lane) { chooseSample (lane); };
-            channelRack.onVolumeChange = [this] (int lane, double db) { if (playback) playback->setLaneVolumeDb (lane, (float) db); };
-            channelRack.onPanChange = [this] (int lane, double pan) { if (playback) playback->setLanePan (lane, (float) pan); };
-            channelRack.onMuteChange = [this] (int lane, bool on) { if (playback) playback->setLaneMuted (lane, on); };
-            channelRack.onSoloChange = [this] (int lane, bool on) { if (playback) playback->setLaneSoloed (lane, on); };
+            channelRack.onVolumeChange = [this] (int lane, double db) { if (playback) playback->setVolumeDb (lane, (float) db); };
+            channelRack.onPanChange = [this] (int lane, double pan) { if (playback) playback->setPan (lane, (float) pan); };
+            channelRack.onMuteChange = [this] (int lane, bool on) { if (playback) playback->setMuted (lane, on); };
+            channelRack.onSoloChange = [this] (int lane, bool on) { if (playback) playback->setSoloed (lane, on); };
 
             channelRack.onLaneSelected = [this] (int lane) { stepEditor.setLane (lane); };
             channelRack.selectLane (0);
 
             stepEditor.getStepColumn = [this] (int step) { return channelRack.getStepColumn (step); };
             stepEditor.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
+            pianoRoll.setBarLength (pattern.getLengthTicks());
+            pianoRoll.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
+            pianoRoll.onAudition = [this] (int note, int velocity) { if (playback) playback->audition (note, velocity); };
+            pianoRoll.onAuditionEnd = [this] { if (playback) playback->stopAudition(); };
             channelRack.onPatternChange = [this] { playbackIsStale = true; };
 
             playButton.onClick = [this] { updatePlayback(); engineHost.startTransport(); };
@@ -140,7 +144,7 @@ namespace
 
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
-                     &engineBadge, &channelRack, &splitter, &stepEditor, &dock, &statusLabel,
+                     &engineBadge, &channelRack, &splitter, &stepEditor, &pianoRoll, &statusLabel,
                      &exportButton, &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
 
@@ -148,19 +152,19 @@ namespace
 
             showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
 
-            // Workspace: Channel Rack, splitter, then the step editor and dock together.
+            // Workspace: Channel Rack, splitter, then the step editor and piano roll together.
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
-                                        ChannelRackComponent::getHeightForLaneHeight (52));
+                                        ChannelRackComponent::getHeightForLaneHeight (44));
             workspace.setItemLayout (1, M::splitterHeight, M::splitterHeight, M::splitterHeight);
-            workspace.setItemLayout (2, StepEditorComponent::preferredHeight + 80, -1.0, -1.0);
+            workspace.setItemLayout (2, StepEditorComponent::preferredHeight + 150, -1.0, -1.0);
 
             saveButton.onClick = [this] { chooseProjectFileToSave(); };
             loadButton.onClick = [this] { chooseProjectFileToOpen(); };
             exportButton.onClick = [this] { exportButtonClicked(); };
 
-            setSize (1200, 700);
+            setSize (1200, 800);
             startTimerHz (30);   // reflects the transport in the UI; schedules no audio
         }
 
@@ -233,7 +237,7 @@ namespace
 
             area.setTop (splitter.getBottom());
             stepEditor.setBounds (area.removeFromTop (StepEditorComponent::preferredHeight));   // follows the pad columns
-            dock.setBounds (area);
+            pianoRoll.setBounds (area);
 
             // Pattern actions live in the Channel Rack header.
             auto actions = channelRack.getBounds().removeFromTop (M::panelHeaderHeight).reduced (M::gap, 3);
@@ -263,11 +267,13 @@ namespace
 
             for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
                 channelRack.setPlayheadStep (lane, isPlaying ? playback->getPlayingStep (pattern, lane) : -1);
+
+            pianoRoll.setPlayheadTick (isPlaying ? playback->getPlayingTick (pattern, melody) : -1);
         }
 
         void chooseSample (int lane)
         {
-            openChooser ("Load " + juce::String (pattern.getLane (lane).name) + " Sample",
+            openChooser ("Load " + juce::String (BeatProject::getChannelName (pattern, lane)) + " Sample",
                          juce::FileBrowserComponent::openMode
                              | juce::FileBrowserComponent::canSelectFiles,
                          [this, lane] (const juce::File& file)
@@ -301,7 +307,7 @@ namespace
             if (playback == nullptr)
                 return;
 
-            const auto result = playback->update (pattern);
+            const auto result = playback->update (pattern, melody);
 
             // Reported once, not again for every edit that leaves it unresolved.
             if (result.message != lastPlaybackMessage)
@@ -378,8 +384,9 @@ namespace
             BeatProject project;
             project.tempoBpm = tempo.getValue();
             project.pattern = pattern;
+            project.melody = melody;
 
-            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            for (int lane = 0; lane < BeatProject::numChannels; ++lane)
                 project.channels[static_cast<size_t> (lane)] = channelRack.getSettings (lane);
 
             return project;
@@ -391,11 +398,14 @@ namespace
             juce::StringArray missing;
 
             pattern = project.pattern;
+            melody = project.melody;
             channelRack.refresh();
             stepEditor.refresh();
+            pianoRoll.setBarLength (pattern.getLengthTicks());
+            pianoRoll.refresh();
             tempo.setValue (project.tempoBpm);
 
-            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            for (int lane = 0; lane < BeatProject::numChannels; ++lane)
             {
                 const auto& channel = project.channels[static_cast<size_t> (lane)];
                 const bool isReadable = playback != nullptr ? playback->restoreSample (lane, channel.sample)
@@ -542,7 +552,8 @@ namespace
         }
 
         EngineHost& engineHost;
-        DrumPattern& pattern;
+        DrumPattern pattern;
+        Melody melody;
         std::unique_ptr<PatternPlayback> playback;
         bool playbackIsStale = true;        // the timer updates it, which limits the rate while dragging
         juce::String lastPlaybackMessage;
@@ -561,13 +572,13 @@ namespace
         juce::Label titleLabel, projectLabel;
         ChannelRackComponent channelRack;
         StepEditorComponent stepEditor;
+        PianoRollComponent pianoRoll;
 
         BeatExporter exporter;
         ExportOptions exportOptions;
         juce::ScopedMessageBox overwriteQuestion;
         juce::StretchableLayoutManager workspace;
         juce::StretchableLayoutResizerBar splitter { &workspace, 1, false };
-        DockPlaceholder dock;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
     };
@@ -576,12 +587,12 @@ namespace
     class MainWindow  : public juce::DocumentWindow
     {
     public:
-        MainWindow (EngineHost& host, DrumPattern& pattern)
+        explicit MainWindow (EngineHost& host)
             : DocumentWindow (appName, Studio::Colours::canvas, DocumentWindow::allButtons)
         {
-            setContentOwned (new MainComponent (host, pattern), true);
+            setContentOwned (new MainComponent (host), true);
             setResizable (true, false);
-            setResizeLimits (960, 560, 10000, 10000);
+            setResizeLimits (960, 640, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }
@@ -607,7 +618,7 @@ public:
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         engineHost = std::make_unique<EngineHost>();
-        mainWindow = std::make_unique<MainWindow> (*engineHost, drumPattern);
+        mainWindow = std::make_unique<MainWindow> (*engineHost);
     }
 
     void shutdown() override
@@ -620,7 +631,6 @@ public:
 
 private:
     StudioLookAndFeel lookAndFeel;   // declared first, so it outlives the components
-    DrumPattern drumPattern;
     std::unique_ptr<EngineHost> engineHost;
     std::unique_ptr<MainWindow> mainWindow;
 };

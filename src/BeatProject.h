@@ -2,8 +2,9 @@
 
 #include <JuceHeader.h>
 #include "DrumPattern.h"
+#include "Melody.h"
 
-/** Everything one lane needs besides its steps. */
+/** Everything one channel needs besides its steps or notes. */
 struct ChannelSettings
 {
     static constexpr double minVolumeDb = -60.0, maxVolumeDb = 6.0;
@@ -20,7 +21,19 @@ struct BeatProject
 {
     static constexpr double minTempoBpm = 20.0, maxTempoBpm = 300.0;
 
+    // One channel for each drum lane, then the one that plays the melody.
+    static constexpr int melodyChannel = DrumPattern::numLanes;
+    static constexpr int numChannels = melodyChannel + 1;
+    static constexpr auto melodyChannelId = "bass";       // used in saved files
+    static constexpr auto melodyChannelName = "808 Bass";
+
+    static const char* getChannelName (const DrumPattern& pattern, int channel)
+    {
+        return channel == melodyChannel ? melodyChannelName : pattern.getLane (channel).name;
+    }
+
     double tempoBpm = 120.0;
     DrumPattern pattern;
-    std::array<ChannelSettings, DrumPattern::numLanes> channels;
+    Melody melody;
+    std::array<ChannelSettings, numChannels> channels;
 };

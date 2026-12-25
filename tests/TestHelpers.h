@@ -14,13 +14,14 @@ namespace TestHelpers
                                       .getNonexistentChildFile ("AIDrivenDAWTests", {}) };
     };
 
-    /** Writes a mono WAV holding a constant level, whose start and gain are easy to find in a render. */
-    inline juce::File writeSample (const juce::File& file, float level, double seconds, double sampleRate = 48000.0)
+    /** Writes a mono WAV. At 0 Hz it holds a constant level, whose start and gain are easy to find in a render. */
+    inline juce::File writeSample (const juce::File& file, float level, double seconds,
+                                   double sampleRate = 48000.0, double frequency = 0.0)
     {
         juce::AudioBuffer<float> audio (1, juce::roundToInt (seconds * sampleRate));
 
         for (int i = 0; i < audio.getNumSamples(); ++i)
-            audio.setSample (0, i, level);
+            audio.setSample (0, i, level * static_cast<float> (std::cos (juce::MathConstants<double>::twoPi * frequency * i / sampleRate)));
 
         file.getParentDirectory().createDirectory();
         file.deleteFile();

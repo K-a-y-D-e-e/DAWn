@@ -37,6 +37,7 @@ public:
     const Step& getStep (int lane, int step) const        { return getLane (lane).steps[index (step)]; }
 
     int getStepLengthTicks() const                        { return stepLengthTicks; }
+    int getLengthTicks() const                            { return numSteps * stepLengthTicks; }
     double getSwingPercent() const                        { return swingPercent; }
 
     void setStepLengthTicks (int ticks)                   { stepLengthTicks = ticks; }

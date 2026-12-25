@@ -7,11 +7,11 @@ namespace
 {
     constexpr int bitDepth = 24;
 
-    bool isAudible (const BeatProject& project, int lane)
+    bool isAudible (const BeatProject& project, int index)
     {
-        const auto& channel = project.channels[static_cast<size_t> (lane)];
+        const auto& channel = project.channels[static_cast<size_t> (index)];
 
-        if (channel.muted || channel.sample == juce::File())
+        if (channel.muted || (channel.sample == juce::File() && index != BeatProject::melodyChannel))
             return false;
 
         if (! channel.soloed)
@@ -19,17 +19,25 @@ namespace
                 if (other.soloed)
                     return false;
 
-        for (const auto& step : project.pattern.getLane (lane).steps)
+        if (index == BeatProject::melodyChannel)
+        {
+            const int loopTicks = project.melody.bars * project.pattern.getLengthTicks();
+
+            return std::any_of (project.melody.notes.begin(), project.melody.notes.end(),
+                                [loopTicks] (const auto& note) { return note.startTick < loopTicks; });
+        }
+
+        for (const auto& step : project.pattern.getLane (index).steps)
             if (step.enabled)
                 return true;
 
         return false;
     }
 
-    juce::File getStemFile (const BeatProject& project, int lane, const juce::File& master)
+    juce::File getStemFile (const BeatProject& project, int channel, const juce::File& master)
     {
         return master.getSiblingFile (master.getFileNameWithoutExtension() + " - "
-                                        + project.pattern.getLane (lane).name + ".wav");
+                                        + BeatProject::getChannelName (project.pattern, channel) + ".wav");
     }
 
     bool reachesFullScale (te::Engine& engine, const juce::File& file)
@@ -63,9 +71,9 @@ juce::Array<juce::File> BeatExporter::getStemFiles (const BeatProject& project, 
 {
     juce::Array<juce::File> files;
 
-    for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-        if (isAudible (project, lane))
-            files.add (getStemFile (project, lane, masterFile));
+    for (int index = 0; index < BeatProject::numChannels; ++index)
+        if (isAudible (project, index))
+            files.add (getStemFile (project, index, masterFile));
 
     return files;
 }
@@ -79,7 +87,7 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
         return juce::Result::fail ("An export is already running.");
 
     if (getStemFiles (project, masterFile).isEmpty())
-        return juce::Result::fail ("There is nothing to hear. Turn on some steps in a channel with a sample.");
+        return juce::Result::fail ("There is nothing to hear. Turn on some steps in a channel with a sample, or draw some notes.");
 
     edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
 
@@ -90,33 +98,54 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
 
     PatternPlayback playback (*edit);
 
-    for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+    for (int index = 0; index < BeatProject::numChannels; ++index)
     {
-        const auto& channel = project.channels[static_cast<size_t> (lane)];
+        const auto& channel = project.channels[static_cast<size_t> (index)];
 
-        // The other channels stay empty, which takes care of mute and solo.
-        if (! isAudible (project, lane))
+        // Muted channels, and those silenced by a solo, are left out.
+        if (! isAudible (project, index))
             continue;
 
-        playback.restoreSample (lane, channel.sample);
-        playback.setLaneVolumeDb (lane, static_cast<float> (channel.volumeDb));
-        playback.setLanePan (lane, static_cast<float> (channel.pan));
+        playback.restoreSample (index, channel.sample);
+        playback.setVolumeDb (index, static_cast<float> (channel.volumeDb));
+        playback.setPan (index, static_cast<float> (channel.pan));
     }
 
-    if (const auto update = playback.update (project.pattern); update.isError)
+    if (const auto update = playback.update (project.pattern, isAudible (project, BeatProject::melodyChannel)
+                                                                    ? project.melody : Melody { project.melody.bars, {} }); update.isError)
         return juce::Result::fail (update.message);
 
-    // Repeat the pattern as clips, so that tails carry over from one bar to the next.
-    const auto patternLength = edit->getTransport().getLoopRange().getLength();
-    length = patternLength * static_cast<double> (options.repeats);
+    // Repeat the loop as clips, so that tails carry over from one bar to the next.
+    const auto loopLength = edit->getTransport().getLoopRange().getLength();
+    length = loopLength * static_cast<double> (options.repeats);
     const auto tracks = te::getAudioTracks (*edit);
 
-    for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+    for (int index = 0; index < BeatProject::numChannels; ++index)
     {
-        const auto clips = tracks[lane]->getClips();   // a copy, as insertion changes the list
+        const auto clips = tracks[index]->getClips();   // a copy, as insertion changes the list
 
         for (auto* clip : clips)
         {
+            if (auto* notes = dynamic_cast<te::MidiClip*> (clip))
+            {
+                for (int repeat = 1; repeat < options.repeats; ++repeat)
+                {
+                    const auto copy = tracks[index]->insertMIDIClip (notes->getName(),
+                                                                    notes->getPosition().time + loopLength * static_cast<double> (repeat), nullptr);
+
+                    if (copy == nullptr)
+                        return juce::Result::fail ("Tracktion Engine could not create a clip.");
+
+                    copy->getSequence().copyFrom (notes->getSequence(), nullptr);
+                }
+
+                // Time for the last note to fade after it is released.
+                if (options.letTailsRingOut)
+                    length = juce::jmax (length, loopLength * static_cast<double> (options.repeats) + te::TimeDuration::fromSeconds (0.25));
+
+                continue;
+            }
+
             auto* source = dynamic_cast<te::WaveAudioClip*> (clip);
 
             if (source == nullptr)
@@ -127,8 +156,8 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
 
             for (int repeat = 1; repeat < options.repeats; ++repeat)
             {
-                const auto copy = tracks[lane]->insertWaveClip (source->getName(), source->getOriginalFile(),
-                                                                { time + patternLength * static_cast<double> (repeat), {} }, false);
+                const auto copy = tracks[index]->insertWaveClip (source->getName(), source->getOriginalFile(),
+                                                                { time + loopLength * static_cast<double> (repeat), {} }, false);
 
                 if (copy == nullptr)
                     return juce::Result::fail ("Tracktion Engine could not create a clip.");
@@ -140,7 +169,7 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
 
             // The same end for every file, so that stems line up with the master.
             if (options.letTailsRingOut)
-                length = juce::jmax (length, te::toDuration (time.getEnd()) + patternLength * static_cast<double> (options.repeats - 1));
+                length = juce::jmax (length, te::toDuration (time.getEnd()) + loopLength * static_cast<double> (options.repeats - 1));
         }
     }
 
@@ -151,9 +180,9 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
     jobs.push_back ({ masterFile, {} });
 
     if (options.includeStems)
-        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-            if (isAudible (project, lane))
-                jobs.push_back ({ getStemFile (project, lane, masterFile), te::toBitSet ({ tracks[lane] }) });
+        for (int index = 0; index < BeatProject::numChannels; ++index)
+            if (isAudible (project, index))
+                jobs.push_back ({ getStemFile (project, index, masterFile), te::toBitSet ({ tracks[index] }) });
 
     startNextJob();
     return juce::Result::ok();
