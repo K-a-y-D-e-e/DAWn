@@ -28,9 +28,10 @@ from .models import (
     PitchBend,
     StepPattern,
 )
-from .plan import BassNote, BeatPlan, Feel, PatternPlan
+from .plan import BassNote, BeatPlan, Feel, PatternPlan, Touch
 
 MAX_PATTERNS = 16
+MAX_OFFSET = STEP_TICKS // 2 - 1  # a hit stays closest to its own step
 LOWEST_BASS_NOTE, HIGHEST_BASS_NOTE = 24, 60
 
 
@@ -67,7 +68,7 @@ def _spread(rng: random.Random, amount: int) -> int:
     return _clamp(rng.gauss(0, amount), -2 * amount, 2 * amount) if amount else 0
 
 
-def _render_lane(lane: LaneId, steps: str, feel: Humanizer, rng: random.Random) -> Lane:
+def _render_lane(lane: LaneId, steps: str, touches: dict[int, Touch], feel: Humanizer, rng: random.Random) -> Lane:
     symbols = [c if c in "Xxg" else "-" for c in steps[:STEPS].ljust(STEPS, "-")]
     velocities, offsets = [], []
 
@@ -86,6 +87,11 @@ def _render_lane(lane: LaneId, steps: str, feel: Humanizer, rng: random.Random) 
             offset = _spread(rng, feel.hat_spread)
         elif lane == "snare":
             offset = feel.snare_delay + _spread(rng, feel.snare_spread)
+
+        if touch := touches.get(step):
+            velocity = touch.velocity
+            if touch.offset_ticks is not None:
+                offset = _clamp(touch.offset_ticks, -MAX_OFFSET, MAX_OFFSET)
 
         velocities.append(_clamp(velocity, 1, 127))
         offsets.append(max(0, offset) if step == 0 else offset)
@@ -196,7 +202,10 @@ def render_beat(plan: BeatPlan, engine: Engine, seed: int) -> Beat:
                 name=_short_name(item.name, f"Pattern {i + 1}"),
                 drums=StepPattern(
                     swing_percent=swing,
-                    lanes=[_render_lane(lane, steps, feel, rng) for lane, steps in lanes.items()],
+                    lanes=[
+                        _render_lane(lane, steps, item.touches.get(lane, {}), feel, rng)
+                        for lane, steps in lanes.items()
+                    ],
                 ),
                 melody=Melody(bars=bars, events=_render_bass(item, bars, swing, feel, rng)),
             )

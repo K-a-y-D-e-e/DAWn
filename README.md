@@ -51,7 +51,7 @@ Implemented from Milestone 4:
 
 - Co-Producer panel: describe a beat, listen to it with your own samples and mixer, then replace your patterns with it or add it after your song. Everything it makes can be edited
 - Analysis of a reference track: tempo, key, chords and the typical drum bar. Use them in the description of a beat, or add the drum bar as a pattern
-- It is free and works offline. It follows genre rules, and is not a trained AI model yet
+- It is free and works offline. A small AI model, trained for this project on real drummers and trap loops, plays the drums of trap, boom bap, lo-fi and R&B beats. Genre rules write the rest: the bass, the arrangement, and the drums of the other genres
 
 The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
 

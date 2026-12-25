@@ -136,7 +136,7 @@ namespace
     Outcome request (CoProducerClient& client, const juce::String& prompt = "drill")
     {
         Outcome outcome;
-        client.requestBeat (prompt, "builtin", [&] (const juce::Result& result, const GeneratedBeat& beat) { outcome = { result, beat, true }; });
+        client.requestBeat (prompt, "model", [&] (const juce::Result& result, const GeneratedBeat& beat) { outcome = { result, beat, true }; });
 
         for (int i = 0; i < 1000 && client.isBusy(); ++i)
             juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
@@ -157,7 +157,10 @@ public:
         beginTest ("A beat is read, and an invalid one changes nothing");
         {
             GeneratedBeat beat;
-            expect (CoProducerClient::readBeat (makeBeat(), beat).wasOk());
+            const auto fromModel = makeBeat();
+            fromModel.getDynamicObject()->setProperty ("engine", "model");
+            expect (CoProducerClient::readBeat (fromModel, beat).wasOk() && beat.hasModelDrums);
+            expect (CoProducerClient::readBeat (makeBeat(), beat).wasOk() && ! beat.hasModelDrums);
             expect (beat.name == "Dark Drill" && beat.key == "F# minor");
             expectEquals (beat.tempoBpm, 142.0);
             expectEquals (static_cast<int> (beat.patterns.size()), 2);
@@ -184,7 +187,10 @@ public:
         beginTest ("A beat replaces the patterns, or is added after the song");
         {
             GeneratedBeat beat;
-            expect (CoProducerClient::readBeat (makeBeat(), beat).wasOk());
+            const auto fromModel = makeBeat();
+            fromModel.getDynamicObject()->setProperty ("engine", "model");
+            expect (CoProducerClient::readBeat (fromModel, beat).wasOk() && beat.hasModelDrums);
+            expect (CoProducerClient::readBeat (makeBeat(), beat).wasOk() && ! beat.hasModelDrums);
 
             BeatProject project;
             project.channels[0].volumeDb = -7.0;
@@ -218,12 +224,12 @@ public:
             const auto prompt = juce::String::fromUTF8 ("dark \"drill\" caf\xc3\xa9");
             const auto outcome = request (client, prompt);
             expect (outcome.wasCalled && outcome.result.wasOk(), outcome.result.getErrorMessage());
-            expect (outcome.beat.name == "Dark Drill");
+            expect (outcome.beat.name == "Dark Drill" && ! outcome.beat.hasModelDrums);
 
             const auto sent = service.getRequests()[1];
             expect (sent.startsWith ("POST /v1/beats HTTP/1.1\r\n") && sent.contains ("X-AI-DAW: 1\r\n"));
             const auto body = juce::JSON::parse (sent.fromFirstOccurrenceOf ("\r\n\r\n", false, false));
-            expect (body["schema"] == juce::var ("ai-daw.beat-request") && body["prompt"] == juce::var (prompt) && body["engine"] == juce::var ("builtin"));
+            expect (body["schema"] == juce::var ("ai-daw.beat-request") && body["prompt"] == juce::var (prompt) && body["engine"] == juce::var ("model"));
         }
 
         beginTest ("A reference track is analyzed");

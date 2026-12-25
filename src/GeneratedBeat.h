@@ -7,6 +7,7 @@ struct GeneratedBeat
 {
     juce::String name, key;                 // the key as text, such as "F# minor"
     double tempoBpm = 120.0;
+    bool hasModelDrums = false;             // from the trained drum model, and not from genre rules
     std::vector<BeatPattern> patterns;      // never empty once loaded
     std::vector<PlaylistClip> playlist;     // refers to these patterns
 

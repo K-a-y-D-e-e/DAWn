@@ -4,7 +4,9 @@ model: it knows genres, moods, tempo, key and a few instructions, and ignores th
 
 import random
 import re
+from dataclasses import replace
 
+from .drummer import Drummer, Groove
 from .models import STEPS, Mode, Root
 from .plan import BassNote, BeatPlan, PatternPlan, Section
 from .styles import STYLES, Style
@@ -138,7 +140,8 @@ class _Bass:
         return (root + 7 - self._tonic) % 12 in self._scale
 
 
-def plan_beat(prompt: str, seed: int) -> BeatPlan:
+def plan_beat(prompt: str, seed: int, drummer: Drummer | None = None) -> BeatPlan:
+    """With a `drummer`, the trained model plays the drums of a genre that it has learned."""
     rng = random.Random(seed)
     text = prompt.lower()
     style = find_style(text, rng)
@@ -170,19 +173,39 @@ def plan_beat(prompt: str, seed: int) -> BeatPlan:
     hat_a, hat_b = style.closed_hats[0], rng.choice(style.closed_hats[1:] or style.closed_hats)
     open_a, open_b = style.open_hats[0], rng.choice(style.open_hats)
 
+    silent = "-" * STEPS
+
     if sparse:
         kick_b, hat_a, hat_b, snare = kick_a, _thin(hat_a), _thin(hat_b), snare.replace("g", "-")
     if busy:
         hat_a, kick_b = hat_b, _add(kick_b, rng.choice(("-------------x--", "-----x----------")))
 
+    straight = _has(text, ("straight",))
+    swing: float = 50 if straight else rng.randint(*style.swing)
+    pickup = silent if sparse else rng.choice(("-------------g-g", "---------------g", "-------g-----g--"))
+    extra_kick = silent if sparse else rng.choice(("--------------x-", "-------------x--"))
+    # A phrase is four bars: an A pattern, then a B pattern that leads back with extra hits.
+    verse_a = Groove(kick_a, snare, hat_a, open_a)
+    verse_b = Groove(kick_a, _add(snare, pickup), hat_a, open_a)
+    hook_a = Groove(kick_b, snare, hat_b, open_b)
+    hook_b = Groove(_add(kick_b, extra_kick), _add(snare, pickup), hat_b, open_b)
+
+    if drummer and style.drummer_style:
+        played = drummer.play(style.drummer_style, tempo, -1 if sparse else int(busy), straight, seed)
+        verse_a, verse_b, hook_a, hook_b = played.grooves
+        swing = swing if played.swing_percent is None else played.swing_percent
+
     no_bass = _has(text, ("no bass", "no 808", "no 808s", "without bass", "without 808", "drums only", "only drums"))
     no_drums = _has(text, ("no drums", "without drums", "drumless"))
-    silent = "-" * STEPS
+
+    grooves = [verse_a, verse_b, hook_a, hook_b]
 
     if _has(text, ("no hats", "no hi-hats", "no hi hats", "without hats")):
-        hat_a = hat_b = open_a = open_b = silent
+        grooves = [replace(groove, closed_hat=silent, open_hat=silent) for groove in grooves]
     if no_drums:
-        kick_a = kick_b = snare = hat_a = hat_b = open_a = open_b = silent
+        grooves = [Groove(silent, silent, silent, silent)] * 4
+
+    verse_a, verse_b, hook_a, hook_b = grooves
 
     moves = rng.choice(style.progressions)
     bass = _Bass(root, mode, style, rng)
@@ -193,14 +216,20 @@ def plan_beat(prompt: str, seed: int) -> BeatPlan:
         followed = kick if kick != silent else style.kicks[0]
         return bass.write(degrees, rng.choice(style.bass_rhythms) if style.bass_rhythms else followed, lively)
 
-    def pattern(name: str, kick: str, snares: str, hats: str, opens: str, notes: list[BassNote]) -> PatternPlan:
-        return PatternPlan(name=name, bars=2, kick=kick, snare=snares, closed_hat=hats, open_hat=opens, bass=notes)
+    def pattern(name: str, groove: Groove, notes: list[BassNote]) -> PatternPlan:
+        return PatternPlan(
+            name=name,
+            bars=2,
+            kick=groove.kick,
+            snare=groove.snare,
+            closed_hat=groove.closed_hat,
+            open_hat=groove.open_hat,
+            touches=groove.touches,
+            bass=notes,
+        )
 
-    # A phrase is four bars: an A pattern, then a B pattern that leads back with extra hits.
-    pickup = silent if sparse or no_drums else rng.choice(("-------------g-g", "---------------g", "-------g-----g--"))
-    extra_kick = silent if sparse or no_drums else rng.choice(("--------------x-", "-------------x--"))
-    verse = write_bass(moves[:2], kick_a, busy), write_bass(moves[2:], kick_a, busy)
-    hook = write_bass(moves[:2], kick_b, not sparse), write_bass(moves[2:], kick_b, not sparse)
+    verse = write_bass(moves[:2], verse_a.kick, busy), write_bass(moves[2:], verse_a.kick, busy)
+    hook = write_bass(moves[:2], hook_a.kick, not sparse), write_bass(moves[2:], hook_a.kick, not sparse)
     intro_bass = (
         []
         if no_bass
@@ -211,12 +240,15 @@ def plan_beat(prompt: str, seed: int) -> BeatPlan:
         ]
     )
 
+    intro_hat = _thin(verse_a.closed_hat)
     patterns = [
-        pattern("Intro", silent, silent, _thin(hat_a), silent, intro_bass),
-        pattern("Verse A", kick_a, snare, hat_a, open_a, verse[0]),
-        pattern("Verse B", kick_a, _add(snare, pickup), hat_a, open_a, verse[1]),
-        pattern("Hook A", kick_b, snare, hat_b, open_b, hook[0]),
-        pattern("Hook B", _add(kick_b, extra_kick), _add(snare, pickup), hat_b, open_b, hook[1]),
+        pattern(
+            "Intro", replace(verse_a, kick=silent, snare=silent, closed_hat=intro_hat, open_hat=silent), intro_bass
+        ),
+        pattern("Verse A", verse_a, verse[0]),
+        pattern("Verse B", verse_b, verse[1]),
+        pattern("Hook A", hook_a, hook[0]),
+        pattern("Hook B", hook_b, hook[1]),
     ]
 
     if _has(text, LOOP_WORDS):
@@ -231,7 +263,7 @@ def plan_beat(prompt: str, seed: int) -> BeatPlan:
         tempo_bpm=tempo,
         key_root=root,
         key_mode=mode,
-        swing_percent=rng.randint(*style.swing) if "straight" not in text else 50,
+        swing_percent=swing,
         feel=style.feel,
         patterns=patterns,
         arrangement=[Section(pattern=index, repeats=repeats) for index, repeats in order],

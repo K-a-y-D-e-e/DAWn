@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 
 from ai_backend.builtin_planner import find_key, plan_beat
+from ai_backend.drummer import load_drummer
 from ai_backend.errors import BackendError
 from ai_backend.models import BAR_TICKS, LANE_NOTES, STEP_TICKS
 from ai_backend.plan import BassNote, BeatPlan, PatternPlan, Section
@@ -29,9 +30,10 @@ def bass_note(step=0, length=4, note=36, glide_to=None) -> BassNote:
 
 
 @pytest.mark.parametrize("style", STYLES, ids=lambda style: style.name)
-def test_every_style_makes_a_beat_that_the_app_can_open(style):
+@pytest.mark.parametrize("drummer", [None, load_drummer()], ids=["rules", "model"])
+def test_every_style_makes_a_beat_that_the_app_can_open(style, drummer):
     for seed in SEEDS:
-        beat = render_beat(plan_beat(f"a {style.words[0]} beat", seed), "builtin", seed)
+        beat = render_beat(plan_beat(f"a {style.words[0]} beat", seed, drummer), "builtin", seed)
         assert style.tempo[0] <= beat.tempo_bpm <= style.tempo[1]
 
         for pattern in beat.patterns:
@@ -146,3 +148,51 @@ def test_bass_swings_with_the_drums():
 def test_an_empty_beat_is_an_error():
     with pytest.raises(BackendError):
         render_beat(make_plan(kick=""), "builtin", 0)
+
+
+def test_the_model_plays_the_drums():
+    def grooves(prompt, seed=1):
+        plan = plan_beat(prompt, seed, load_drummer())
+        assert plan.uses_model()
+        return plan
+
+    plan = grooves("boom bap")
+    assert plan == grooves("boom bap") != grooves("boom bap", 2)
+    verse_a, verse_b = plan.patterns[1:3]
+    assert verse_a.kick[:12] == verse_b.kick[:12]
+
+    beat = render_beat(plan, "model", 1)
+    for touches, lane in zip(verse_a.touches.values(), beat.patterns[1].drums.lanes, strict=True):
+        assert [i for i, on in enumerate(lane.enabled) if on] == list(touches)
+        assert all(lane.velocities[step] == touch.velocity for step, touch in touches.items())
+
+    # The bass holds the kick, whoever plays it.
+    assert {note.step for note in verse_a.bass if note.step < 16} == {
+        i for i, c in enumerate(verse_a.kick) if c in "Xx"
+    }
+
+
+def test_prompt_words_reach_the_model():
+    drummer = load_drummer()
+
+    def hits(prompt):
+        plans = [plan_beat(prompt, seed, drummer) for seed in SEEDS]
+        return sum(len(steps) for plan in plans for steps in plan.patterns[1].touches.values())
+
+    assert hits("minimal boom bap") < hits("boom bap") < hits("busy boom bap")
+    assert plan_beat("straight boom bap", 1, drummer).swing_percent == 50
+
+    beat = render_beat(plan_beat("boom bap, no hats", 1, drummer), "model", 1)
+    assert not any(any(lane.enabled) for pattern in beat.patterns for lane in pattern.drums.lanes[2:])
+    assert not plan_beat("boom bap, no drums", 1, drummer).uses_model()
+
+
+def test_trap_keeps_its_backbeat_and_is_humanized():
+    drummer = load_drummer()
+
+    for seed in SEEDS:
+        beat = render_beat(plan_beat("trap", seed, drummer), "model", seed)
+        kick, snare, closed_hat, _ = beat.patterns[1].drums.lanes
+        assert kick.enabled[0] and snare.enabled[8]
+        # Its training loops are exactly on the grid, so the timing is added afterwards.
+        assert any(closed_hat.micro_offsets_ticks)

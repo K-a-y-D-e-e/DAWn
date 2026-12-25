@@ -125,6 +125,7 @@ juce::Result CoProducerClient::readBeat (const juce::var& source, GeneratedBeat&
 
     GeneratedBeat beat;
     beat.name = source["name"].toString();
+    beat.hasModelDrums = source["engine"] == juce::var ("model");
     beat.key = toKeyName (source["key"]);
     beat.tempoBpm = project.tempoBpm;
     beat.patterns = std::move (project.patterns);
