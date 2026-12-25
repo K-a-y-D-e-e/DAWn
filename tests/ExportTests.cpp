@@ -152,7 +152,7 @@ public:
                 // Sound starts within 1 ms, and stops within 60 ms of the note's end.
                 for (const int loop : { 0, 2 * 92160 })
                 {
-                    for (const auto [start, end] : { std::pair (23040, 46080), std::pair (115200, 126720), std::pair (181440, 184320) })
+                    for (const auto& [start, end] : { std::pair (23040, 46080), std::pair (115200, 126720), std::pair (181440, 184320) })
                     {
                         expectLessThan (peak (bass, loop + start - 1000, loop + start - 1), 0.001f);
                         expectGreaterThan (peak (bass, loop + start, loop + start + (useSample ? 48 : 480)), 0.02f);

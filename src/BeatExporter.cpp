@@ -90,6 +90,9 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
         return juce::Result::fail (options.wholeSong && project.playlist.empty() ? "The playlist is empty. Place some patterns in it first."
                                        : "There is nothing to hear. Turn on some steps in a channel with a sample, or draw some notes.");
 
+    // Whatever goes wrong below, nothing is left behind.
+    juce::ErasedScopeGuard cleanUp { [this] { cancel(); } };
+
     edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
 
     if (edit == nullptr)
@@ -97,9 +100,10 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
 
     edit->tempoSequence.getTempo (0)->setBpm (project.tempoBpm);
 
-    PatternPlayback playback (*edit);
-    playback.setMasterVolumeDb (static_cast<float> (project.masterVolumeDb));
+    playback = std::make_unique<PatternPlayback> (*edit);
+    playback->setMasterVolumeDb (static_cast<float> (project.masterVolumeDb));
     std::array<bool, BeatProject::numChannels> audible {};
+    auto heard = project;    // without the plugins of silent channels
 
     for (int index = 0; index < BeatProject::numChannels; ++index)
         audible[static_cast<size_t> (index)] = isAudible (project, sequence, index);
@@ -116,16 +120,29 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
             else
                 sequence.hits[static_cast<size_t> (index)].clear();
 
+            heard.channels[static_cast<size_t> (index)].effects.clear();
+            heard.channels[static_cast<size_t> (index)].instrument.reset();
             continue;
         }
 
-        playback.restoreSample (index, channel.sample);
-        playback.setVolumeDb (index, static_cast<float> (channel.volumeDb));
-        playback.setPan (index, static_cast<float> (channel.pan));
+        playback->restoreSample (index, channel.sample);
+        playback->setVolumeDb (index, static_cast<float> (channel.volumeDb));
+        playback->setPan (index, static_cast<float> (channel.pan));
     }
 
-    if (const auto update = playback.update (sequence); update.isError)
+    if (const auto update = playback->update (sequence); update.isError)
         return juce::Result::fail (update.message);
+
+    // Bypassed effects do nothing, so it does not matter if one is missing.
+    std::erase_if (heard.masterEffects, [] (const auto& effect) { return effect.bypassed; });
+
+    for (auto& channel : heard.channels)
+        std::erase_if (channel.effects, [] (const auto& effect) { return effect.bypassed; });
+
+    plugins = std::make_unique<PluginRack> (*edit, *playback);
+
+    if (const auto missing = plugins->restore (heard); ! missing.isEmpty())
+        return juce::Result::fail ("Cannot load " + missing.joinIntoString (", ") + ". Scan for plugins, or remove it from the mixer.");
 
     length = edit->getTransport().getLoopRange().getLength();
     const auto tracks = te::getAudioTracks (*edit);
@@ -146,6 +163,9 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
         }
     }
 
+    if (options.letTailsRingOut)
+        length = length + te::TimeDuration::fromSeconds (plugins->getTailSeconds());
+
     sampleRate = options.sampleRate;
     callback = std::move (onFinished);
     outcome = {};
@@ -157,6 +177,7 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
             if (audible[static_cast<size_t> (index)])
                 jobs.push_back ({ getStemFile (index, masterFile), te::toBitSet ({ tracks[index] }) });
 
+    cleanUp.release();
     startNextJob();
     return juce::Result::ok();
 }
@@ -166,6 +187,7 @@ void BeatExporter::startNextJob()
     const auto& job = jobs[currentJob];
     temporaryFile = std::make_unique<juce::TemporaryFile> (job.destination);
     renderError.clear();
+    plugins->setMasterEffectsActive (job.tracks.isZero());
 
     te::Renderer::Parameters parameters (*edit);
     parameters.destFile = temporaryFile->getFile();
@@ -229,6 +251,8 @@ void BeatExporter::cancel()
     cancelPendingUpdate();
     temporaryFile.reset();
     jobs.clear();
+    plugins.reset();
+    playback.reset();
     edit.reset();
     callback = nullptr;
 }

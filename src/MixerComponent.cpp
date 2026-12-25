@@ -114,6 +114,9 @@ MixerComponent::MixerComponent()
         setChannel (channel, {});
 
     setMasterVolumeDb (BeatProject::defaultMasterVolumeDb);
+
+    for (auto* child : getChildren())
+        child->addMouseListener (this, false);    // so that using a control selects its strip
 }
 
 void MixerComponent::setUpValueLabel (juce::Label& label)
@@ -144,6 +147,33 @@ juce::Rectangle<int> MixerComponent::getStripBounds (int index) const
     return { x, M::panelHeaderHeight + M::padding, stripWidth, getHeight() - M::panelHeaderHeight - 2 * M::padding };
 }
 
+juce::Rectangle<int> MixerComponent::getSpareBounds() const
+{
+    const auto master = getStripBounds (BeatProject::numChannels);
+    return master.withLeft (master.getRight() + M::sectionGap).withRight (getWidth() - M::padding);
+}
+
+void MixerComponent::selectChannel (int channel)
+{
+    if (std::exchange (selected, channel) == channel)
+        return;
+
+    repaint();
+
+    if (onChannelSelected != nullptr)
+        onChannelSelected (channel);
+}
+
+void MixerComponent::mouseDown (const juce::MouseEvent& e)
+{
+    // Clicks on the controls of a strip arrive here too.
+    const auto position = e.getEventRelativeTo (this).getPosition();
+
+    for (int index = 0; index <= BeatProject::numChannels; ++index)
+        if (getStripBounds (index).contains (position))
+            selectChannel (index);
+}
+
 void MixerComponent::paint (juce::Graphics& g)
 {
     Studio::drawPanel (g, getLocalBounds(), "MIXER");
@@ -152,7 +182,7 @@ void MixerComponent::paint (juce::Graphics& g)
     {
         const bool isMaster = index == BeatProject::numChannels;
         const auto bounds = getStripBounds (index);
-        Studio::drawSurface (g, bounds.toFloat(), C::raised);
+        Studio::drawSurface (g, bounds.toFloat(), index == selected ? C::padBeatA : C::raised);
 
         g.setColour (isMaster ? C::accent : C::lane (index));
         g.fillRect (bounds.reduced (M::gap, 0).removeFromTop (3));

@@ -208,6 +208,82 @@ namespace
         return juce::Result::ok();
     }
 
+    juce::var pluginToVar (const PluginState& plugin)
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("format", plugin.description.pluginFormatName);
+        object->setProperty ("name", plugin.description.name);
+        object->setProperty ("manufacturer", plugin.description.manufacturerName);
+        object->setProperty ("unique_id", juce::String::toHexString (plugin.description.uniqueId));
+        object->setProperty ("file", plugin.description.fileOrIdentifier);
+        object->setProperty ("bypassed", plugin.bypassed);
+        object->setProperty ("state", plugin.state);
+        return juce::var (object);
+    }
+
+    juce::var effectsToVar (const std::vector<PluginState>& effects)
+    {
+        juce::Array<juce::var> list;
+
+        for (const auto& effect : effects)
+            list.add (pluginToVar (effect));
+
+        return list;
+    }
+
+    juce::Result readPlugin (const juce::var& source, PluginState& plugin)
+    {
+        for (const auto* name : { "format", "name", "manufacturer", "unique_id", "file", "state" })
+            if (! source[name].isString())
+                return fail (juce::String ("A plugin has no ") + name + ".");
+
+        const auto id = source["unique_id"].toString();
+
+        if (source["name"].toString().isEmpty() || id.isEmpty() || id.length() > 8 || ! id.containsOnly ("0123456789abcdefABCDEF"))
+            return fail ("A plugin has an invalid name or unique_id.");
+
+        auto& description = plugin.description;
+        description.pluginFormatName = source["format"].toString();
+        description.name = source["name"].toString();
+        description.manufacturerName = source["manufacturer"].toString();
+        description.uniqueId = id.getHexValue32();
+        description.fileOrIdentifier = source["file"].toString();
+        plugin.state = source["state"].toString();
+
+        juce::MemoryBlock decoded;
+
+        if (plugin.state.isNotEmpty() && ! decoded.fromBase64Encoding (plugin.state))
+            return fail ("The state of " + description.name + " is damaged.");
+
+        if (! readBool (source["bypassed"], plugin.bypassed))
+            return fail ("bypassed must be true or false.");
+
+        return juce::Result::ok();
+    }
+
+    juce::Result readEffects (const juce::var& source, std::vector<PluginState>& effects)
+    {
+        if (source.isVoid())
+            return juce::Result::ok();   // saved before there were plugins
+
+        const auto* list = source.getArray();
+
+        if (list == nullptr || list->size() > PluginState::maxEffects)
+            return fail ("A channel can have 0-" + juce::String (PluginState::maxEffects) + " effects.");
+
+        for (const auto& item : *list)
+        {
+            PluginState plugin;
+
+            if (const auto result = readPlugin (item, plugin); result.failed())
+                return result;
+
+            effects.push_back (std::move (plugin));
+        }
+
+        return juce::Result::ok();
+    }
+
     juce::Result readChannel (const juce::var& source, const juce::File& projectFile, ChannelSettings& channel)
     {
         if (const auto result = readSample (source["sample"], projectFile, channel.sample); result.failed())
@@ -222,7 +298,7 @@ namespace
         if (! readBool (source["muted"], channel.muted) || ! readBool (source["soloed"], channel.soloed))
             return fail ("muted and soloed must be true or false.");
 
-        return juce::Result::ok();
+        return readEffects (source["effects"], channel.effects);
     }
 
     juce::Result fromVar (const juce::var& source, const juce::File& projectFile, BeatProject& destination)
@@ -244,6 +320,9 @@ namespace
         if (! source["master_volume_db"].isVoid()
              && ! readNumber (source["master_volume_db"], ChannelSettings::minVolumeDb, ChannelSettings::maxVolumeDb, loaded.masterVolumeDb))
             return fail ("master_volume_db must be -60 to 6.");
+
+        if (const auto result = readEffects (source["master_effects"], loaded.masterEffects); result.failed())
+            return result;
 
         if (version == 1)
         {
@@ -287,6 +366,16 @@ namespace
 
             if (const auto result = readChannel (channel, projectFile, loaded.channels[static_cast<size_t> (index)]); result.failed())
                 return fail ("Channel '" + id + "': " + result.getErrorMessage());
+
+            if (const auto& instrument = channel["instrument"]; index == BeatProject::melodyChannel && ! instrument.isVoid())
+            {
+                PluginState plugin;
+
+                if (const auto result = readPlugin (instrument, plugin); result.failed())
+                    return result;
+
+                loaded.channels[BeatProject::melodyChannel].instrument = std::move (plugin);
+            }
         }
 
         destination = loaded;
@@ -311,6 +400,11 @@ namespace ProjectSerializer
             object->setProperty ("pan", channel.pan);
             object->setProperty ("muted", channel.muted);
             object->setProperty ("soloed", channel.soloed);
+            object->setProperty ("effects", effectsToVar (channel.effects));
+
+            if (i == BeatProject::melodyChannel)
+                object->setProperty ("instrument", channel.instrument ? pluginToVar (*channel.instrument) : juce::var());
+
             channels.add (juce::var (object));
         }
 
@@ -333,6 +427,7 @@ namespace ProjectSerializer
         root->setProperty ("version", schemaVersion);
         root->setProperty ("tempo_bpm", project.tempoBpm);
         root->setProperty ("master_volume_db", project.masterVolumeDb);
+        root->setProperty ("master_effects", effectsToVar (project.masterEffects));
         root->setProperty ("channels", channels);
         root->setProperty ("patterns", patterns);
         root->setProperty ("playlist", playlist);

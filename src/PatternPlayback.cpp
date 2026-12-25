@@ -168,6 +168,11 @@ void PatternPlayback::createMelodyInstrument()
     if (melodyInstrument != nullptr)
         melodyInstrument->deleteFromParent();
 
+    melodyInstrument = nullptr;
+
+    if (! usesBuiltInInstrument)
+        return;
+
     const auto file = samples[BeatProject::melodyChannel];
     auto& plugins = edit.getPluginCache();
 
@@ -198,6 +203,14 @@ void PatternPlayback::createMelodyInstrument()
 
     if (melodyInstrument != nullptr)
         track->pluginList.insertPlugin (melodyInstrument, 0, nullptr);
+}
+
+void PatternPlayback::setBuiltInInstrumentEnabled (bool enabled)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (std::exchange (usesBuiltInInstrument, enabled) != enabled)
+        createMelodyInstrument();
 }
 
 void PatternPlayback::audition (int note, int velocity)
@@ -384,7 +397,7 @@ PatternPlayback::UpdateResult PatternPlayback::update (const Sequence& sequence)
 
     const auto melodySample = samples[BeatProject::melodyChannel];
 
-    if (! sequence.notes.empty() && melodySample != juce::File() && ! isReadable (melodySample))
+    if (usesBuiltInInstrument && ! sequence.notes.empty() && melodySample != juce::File() && ! isReadable (melodySample))
         unreadableSamples.addIfNotAlreadyThere (melodySample.getFileName());
 
     tracks[BeatProject::melodyChannel]->setName (BeatProject::melodyChannelName);

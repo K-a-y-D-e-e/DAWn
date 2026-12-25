@@ -4,6 +4,16 @@
 #include "DrumPattern.h"
 #include "Melody.h"
 
+/** A VST3 plugin and its settings, as saved in a project. */
+struct PluginState
+{
+    static constexpr int maxEffects = 8;    // for each channel, and for the master
+
+    juce::PluginDescription description;
+    juce::String state;                     // what the plugin saved, in JUCE's base 64 format; empty for its defaults
+    bool bypassed = false;
+};
+
 /** Everything one channel needs besides its steps or notes. */
 struct ChannelSettings
 {
@@ -14,6 +24,8 @@ struct ChannelSettings
     double pan = 0.0;           // -1 (left) to 1 (right)
     bool muted = false;
     bool soloed = false;
+    std::vector<PluginState> effects {};        // in the order that the sound passes through them
+    std::optional<PluginState> instrument {};   // plays the notes instead of the sample; melody channel only
 };
 
 /** A named pattern: what the Channel Rack and Piano Roll edit, and the playlist arranges. */
@@ -78,6 +90,7 @@ struct BeatProject
 
     double tempoBpm = 120.0;
     double masterVolumeDb = defaultMasterVolumeDb;
+    std::vector<PluginState> masterEffects;
     std::vector<BeatPattern> patterns { BeatPattern() };    // never empty
     std::vector<PlaylistClip> playlist;
     std::array<ChannelSettings, numChannels> channels;

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "BeatProject.h"
+#include "PluginRack.h"
 
 struct ExportOptions
 {
@@ -17,7 +17,8 @@ struct ExportOptions
 
     It renders a private copy of the beat, so playback and editing can continue. The
     master matches what is heard, including the engine's master volume. Stems have the
-    same length and level as the master, so together they add up to it.
+    same length and level as the master, so together they add up to it. They leave out the
+    master's effects, which would act differently on each stem than on the whole mix.
 
     Use from the message thread only.
 */
@@ -34,7 +35,7 @@ public:
         juce::Array<juce::File> clipped;    // the ones that reach full scale
     };
 
-    /** Fails if there is nothing to hear, a sample cannot be read or an export is running.
+    /** Fails if there is nothing to hear, a sample cannot be read, a plugin is missing or an export is running.
         Otherwise the callback is called once on the message thread, unless cancelled.
     */
     juce::Result start (const BeatProject&, const juce::File& masterFile, const ExportOptions&,
@@ -61,6 +62,8 @@ private:
 
     tracktion::Engine& engine;
     std::unique_ptr<tracktion::Edit> edit;
+    std::unique_ptr<PatternPlayback> playback;    // these two are deleted before the Edit
+    std::unique_ptr<PluginRack> plugins;
     tracktion::TimeDuration length;
     double sampleRate = 0.0;
 

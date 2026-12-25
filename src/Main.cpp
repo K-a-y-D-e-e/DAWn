@@ -4,6 +4,8 @@
 #include "MixerComponent.h"
 #include "PianoRollComponent.h"
 #include "PlaylistComponent.h"
+#include "PluginPanel.h"
+#include "PluginWindows.h"
 #include "StepEditorComponent.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
@@ -81,7 +83,7 @@ namespace
         }
 
     private:
-        te::Engine engine { appName };
+        te::Engine engine { appName, std::make_unique<StudioUIBehaviour>(), std::make_unique<StudioEngineBehaviour>() };
         std::unique_ptr<te::Edit> edit;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EngineHost)
@@ -97,7 +99,20 @@ namespace
               playlist (project), exporter (host.getEngine())
         {
             if (auto* edit = host.getEdit())
+            {
                 playback = std::make_unique<PatternPlayback> (*edit);
+                plugins = std::make_unique<PluginRack> (*edit, *playback);
+                pluginPanel = std::make_unique<PluginPanel> (host.getEngine(), *plugins);
+                pluginPanel->onError = [this] (const juce::String& message) { showStatus (message, true); };
+                pluginPanel->onInstrumentChange = [this]
+                {
+                    const auto& instrument = plugins->getInstrument();
+                    channelRack.setMelodyPlugin (instrument && instrument->plugin != nullptr ? instrument->saved.description.name : juce::String());
+                };
+                pluginPanel->onManagePlugins = [this] (bool shouldScan) { showPluginManager (engineHost.getEngine(), pluginManagerWindow, shouldScan); };
+                mixer.addAndMakeVisible (*pluginPanel);
+                mixer.onChannelSelected = [this] (int channel) { pluginPanel->setChannel (channel); };
+            }
 
             channelRack.onLoadSample = [this] (int lane) { chooseSample (lane); };
             channelRack.onChannelChange = [this] (int channel, const MixerControls& controls) { mixerChanged (channel, controls); };
@@ -303,6 +318,10 @@ namespace
             area.setTop (splitter.getBottom());
             playlist.setBounds (area);
             mixer.setBounds (area);
+
+            if (pluginPanel != nullptr)
+                pluginPanel->setBounds (mixer.getSpareBounds().withWidth (juce::jmin (360, mixer.getSpareBounds().getWidth())));
+
             stepEditor.setBounds (area.removeFromTop (StepEditorComponent::preferredHeight));   // follows the pad columns
             pianoRoll.setBounds (area);
 
@@ -627,20 +646,24 @@ namespace
                              showProjectName (file);
 
                              showStatus (missing.isEmpty() ? "Opened " + file.getFileName()
-                                                           : "Opened " + file.getFileName() + ". Missing samples: "
+                                                           : "Opened " + file.getFileName() + ". Missing: "
                                                                  + missing.joinIntoString (", "),
                                          ! missing.isEmpty());
                          });
         }
 
-        BeatProject getProject() const
+        BeatProject getProject()
         {
             auto result = project;
             result.tempoBpm = tempo.getValue();
+
+            if (plugins != nullptr)
+                plugins->writeTo (result);
+
             return result;
         }
 
-        /** Returns the names of the samples that could not be read. */
+        /** Returns the names of the samples and plugins that could not be loaded. */
         juce::StringArray setProject (const BeatProject& newProject)
         {
             juce::StringArray missing;
@@ -665,6 +688,12 @@ namespace
 
                 if (! isReadable)
                     missing.add (channel.sample.getFileName());
+            }
+
+            if (plugins != nullptr)
+            {
+                missing.addArray (plugins->restore (project));
+                pluginPanel->refresh();
             }
 
             playbackIsStale = true;
@@ -803,11 +832,13 @@ namespace
         }
 
         EngineHost& engineHost;
-        BeatProject project;                // its tempo is only set in the copy from getProject()
+        BeatProject project;                // its tempo and plugins are only up to date in the copy from getProject()
         int currentPattern = 0;
         bool songMode = false;
         int sequenceLength = 0;             // of what plays now
         std::unique_ptr<PatternPlayback> playback;
+        std::unique_ptr<PluginRack> plugins;
+        std::unique_ptr<juce::Component> pluginManagerWindow;
         bool playbackIsStale = true;        // the timer updates it, which limits the rate while dragging
         juce::String lastPlaybackMessage;
         static constexpr auto exportText = "Export WAV...";
@@ -832,6 +863,7 @@ namespace
         PianoRollComponent pianoRoll;
         PlaylistComponent playlist;
         MixerComponent mixer;
+        std::unique_ptr<PluginPanel> pluginPanel;
 
         BeatExporter exporter;
         ExportOptions exportOptions;
@@ -873,8 +905,14 @@ public:
     const juce::String getApplicationName() override       { return appName; }
     const juce::String getApplicationVersion() override    { return ProjectInfo::versionString; }
 
-    void initialise (const juce::String&) override
+    bool moreThanOneInstanceAllowed() override             { return true; }
+
+    void initialise (const juce::String& commandLine) override
     {
+        // The engine launches this program again to scan plugins. That copy has no window.
+        if (te::PluginManager::startChildProcessPluginScan (commandLine))
+            return;
+
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         engineHost = std::make_unique<EngineHost>();
         mainWindow = std::make_unique<MainWindow> (*engineHost);

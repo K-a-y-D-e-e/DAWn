@@ -43,6 +43,9 @@ target_sources(AIDrivenDAW PRIVATE
     src/PianoRollComponent.cpp
     src/PlaylistComponent.cpp
     src/MixerComponent.cpp
+    src/PluginRack.cpp
+    src/PluginPanel.cpp
+    src/PluginWindows.cpp
     src/StudioLookAndFeel.cpp)
 
 target_compile_definitions(AIDrivenDAW PRIVATE
@@ -78,6 +81,7 @@ target_sources(AIDrivenDAWTests PRIVATE
     tests/MixerTests.cpp
     tests/PianoRollTests.cpp
     tests/PlaylistTests.cpp
+    tests/PluginTests.cpp
     tests/PlaybackTests.cpp
     tests/ProjectSerializerTests.cpp
     src/PatternSerializer.cpp
@@ -88,6 +92,9 @@ target_sources(AIDrivenDAWTests PRIVATE
     src/PianoRollComponent.cpp
     src/PlaylistComponent.cpp
     src/MixerComponent.cpp
+    src/PluginRack.cpp
+    src/PluginPanel.cpp
+    src/PluginWindows.cpp
     src/StudioLookAndFeel.cpp)
 
 target_include_directories(AIDrivenDAWTests PRIVATE src)
@@ -111,6 +118,40 @@ target_link_libraries(AIDrivenDAWTests
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# Plugins for the tests to host.
+foreach(plugin Effect Synth)
+    if(plugin STREQUAL "Synth")
+        set(is_synth TRUE)
+        set(plugin_code Tsyn)
+    else()
+        set(is_synth FALSE)
+        set(plugin_code Teff)
+    endif()
+
+    juce_add_plugin(AIDrivenDAWTest${plugin}
+        PRODUCT_NAME "Test ${plugin}"
+        COMPANY_NAME "AI Driven DAW Tests"
+        PLUGIN_MANUFACTURER_CODE Addt
+        PLUGIN_CODE ${plugin_code}
+        FORMATS VST3
+        IS_SYNTH ${is_synth}
+        NEEDS_MIDI_INPUT ${is_synth}
+        COPY_PLUGIN_AFTER_BUILD FALSE
+        VST3_AUTO_MANIFEST FALSE)
+
+    target_sources(AIDrivenDAWTest${plugin} PRIVATE tests/plugins/TestPlugin.cpp)
+    target_compile_definitions(AIDrivenDAWTest${plugin} PUBLIC JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(AIDrivenDAWTest${plugin}
+        PRIVATE juce::juce_audio_utils
+        PUBLIC juce::juce_recommended_config_flags)
+
+    set_target_properties(AIDrivenDAWTest${plugin} AIDrivenDAWTest${plugin}_VST3 PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    add_dependencies(AIDrivenDAWTests AIDrivenDAWTest${plugin}_VST3)
+    string(TOUPPER ${plugin} plugin_upper)
+    target_compile_definitions(AIDrivenDAWTests PRIVATE
+        TEST_${plugin_upper}_PLUGIN="$<GENEX_EVAL:$<TARGET_PROPERTY:AIDrivenDAWTest${plugin}_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
+endforeach()
 
 enable_testing()
 add_test(NAME AIDrivenDAWTests COMMAND AIDrivenDAWTests)

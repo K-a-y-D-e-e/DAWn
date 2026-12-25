@@ -193,6 +193,7 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
   "version": 2,
   "tempo_bpm": 143.0,
   "master_volume_db": -3.0,
+  "master_effects": [],
   "channels": [
     {
       "id": "kick",
@@ -203,7 +204,18 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
       "volume_db": -7.5,
       "pan": -0.25,
       "muted": false,
-      "soloed": false
+      "soloed": false,
+      "effects": [
+        {
+          "format": "VST3",
+          "name": "Some Compressor",
+          "manufacturer": "Some Company",
+          "unique_id": "8df5a1fc",
+          "file": "C:\\Program Files\\Common Files\\VST3\\Some Compressor.vst3",
+          "bypassed": false,
+          "state": "3.abc"
+        }
+      ]
     }
   ],
   "patterns": [
@@ -224,6 +236,12 @@ the tempo and each channel's sample and mixer settings. The numbers below are ex
 }
 ```
 
+- `effects` and `master_effects` have up to 8 plugins each, in the order that the sound passes
+  through them. `state` is what the plugin saved, in JUCE's base 64 format. The `bass` channel
+  can also have an `instrument`, which is a plugin or `null`.
+- A plugin is matched by `format`, `name` and `unique_id` with the plugins that the user has
+  scanned. `file` only decides between copies, and is never opened because a project names it.
+  A plugin that is not found is kept in the project.
 - `patterns` has 1-99 entries. Each has a name, `drums` and a `melody`.
 - `drums` is a complete step-pattern document, shortened here.
 - `playlist` may be empty. `pattern` is an index into `patterns`, `track` is 0-7 and
