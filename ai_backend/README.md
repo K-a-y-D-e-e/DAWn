@@ -23,9 +23,19 @@ ai_backend\.venv\Scripts\python -m ai_backend
 
 Claude is told to write original parts, and to use only the general style if a prompt names a song or an artist. No tool can promise that a short groove or bass line does not resemble an existing one, so listen before you release.
 
+## Reference tracks
+
+The service finds the tempo, key, chords and typical drum bar of a WAV, MP3, FLAC or OGG file with librosa, on this computer. It does not transcribe melodies or bass lines, because those belong to whoever wrote the track. For the same reason, Basic Pitch is not used.
+
+Drums are found more reliably if the instruments are separated first. For that, install [Demucs](https://pypi.org/project/demucs/), which is a very large download. It is then used for every track, and needs minutes for each without a fast graphics card:
+
+```bat
+.venv\Scripts\pip install demucs
+```
+
 ## Structure
 
-A planner (`builtin_planner.py` or `claude_planner.py`) decides which hits and notes to play. `render.py` checks the plan and humanizes it. The API is described in [SPEC.md](../SPEC.md).
+A planner (`builtin_planner.py` or `claude_planner.py`) decides which hits and notes to play. `render.py` checks the plan and humanizes it. `analysis.py` analyzes reference tracks. The API is described in [SPEC.md](../SPEC.md).
 
 ## Tests
 

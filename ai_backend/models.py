@@ -53,6 +53,12 @@ class Key(Document):
     mode: Mode
 
 
+class AnalysisRequest(Document):
+    schema_: Literal["ai-daw.analysis-request"] = Field(alias="schema")
+    version: Literal[1]
+    path: Annotated[str, StringConstraints(min_length=1, max_length=4096)]
+
+
 class Lane(Document):
     id: LaneId
     midi_note: int
@@ -113,3 +119,31 @@ class Beat(Document):
     key: Key
     patterns: list[Pattern]
     playlist: list[Clip]
+
+
+class KeyGuess(Document):
+    key: Key
+    confidence: float = Field(ge=0, le=1)
+
+
+class Chord(Document):
+    """A major or minor chord, such as F#m. Beats are counted from the first downbeat."""
+
+    name: str
+    start_beat: int
+    beats: int
+
+
+class Analysis(Document):
+    """What a reference track is like. It has none of the track's audio or melody."""
+
+    schema_: Literal["ai-daw.analysis"] = Field("ai-daw.analysis", alias="schema")
+    version: Literal[1] = 1
+    duration_seconds: float
+    tempo_bpm: float = Field(ge=20, le=300)
+    tempo_steadiness: float = Field(ge=0, le=1)
+    first_downbeat_seconds: float
+    keys: list[KeyGuess]  # the likeliest first
+    chords: list[Chord]
+    groove: StepPattern
+    separated: bool  # whether the instruments were separated first

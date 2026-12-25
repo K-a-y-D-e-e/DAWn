@@ -18,6 +18,8 @@ namespace
         object->setProperty ("version", 1);
         return juce::var (object);
     }
+
+    juce::String toKeyName (const juce::var& key)    { return key["root"].toString() + " " + key["mode"].toString(); }
 }
 
 CoProducerClient::CoProducerClient()  : CoProducerClient (Options()) {}
@@ -61,11 +63,53 @@ void CoProducerClient::requestBeat (const juce::String& prompt, const juce::Stri
     request.getDynamicObject()->setProperty ("prompt", prompt);
     request.getDynamicObject()->setProperty ("engine", engine);
 
-    send ("/v1/beats", request, [onFinished = std::move (onFinished)] (const Response& answer)
+    send ("/v1/beats", request, options.answerTimeoutMs, [onFinished = std::move (onFinished)] (const Response& answer)
     {
         GeneratedBeat beat;
         onFinished (answer.result.failed() ? answer.result : readBeat (answer.body, beat), beat);
     });
+}
+
+void CoProducerClient::requestAnalysis (const juce::File& file,
+                                        std::function<void (const juce::Result&, const ReferenceAnalysis&)> onFinished)
+{
+    const auto request = makeRequest ("ai-daw.analysis-request");
+    request.getDynamicObject()->setProperty ("path", file.getFullPathName());
+
+    send ("/v1/analyses", request, options.analysisTimeoutMs, [onFinished = std::move (onFinished)] (const Response& answer)
+    {
+        ReferenceAnalysis analysis;
+        onFinished (answer.result.failed() ? answer.result : readAnalysis (answer.body, analysis), analysis);
+    });
+}
+
+juce::Result CoProducerClient::readAnalysis (const juce::var& source, ReferenceAnalysis& destination)
+{
+    const auto invalid = fail ("The co-producer's analysis is not valid. Restart the app after an update.");
+
+    if (source["schema"] != juce::var ("ai-daw.analysis") || source["version"] != juce::var (1))
+        return invalid;
+
+    ReferenceAnalysis analysis;
+    const double tempo = source["tempo_bpm"];
+    const auto* keys = source["keys"].getArray();
+    const auto* chords = source["chords"].getArray();
+
+    if (! (tempo >= BeatProject::minTempoBpm && tempo <= BeatProject::maxTempoBpm) || keys == nullptr || keys->isEmpty() || chords == nullptr
+         || PatternSerializer::fromVar (source["groove"], analysis.groove).failed())
+        return invalid;
+
+    analysis.tempoBpm = tempo;
+    analysis.isTempoSteady = static_cast<double> (source["tempo_steadiness"]) >= 0.5;
+
+    for (const auto& guess : *keys)
+        analysis.keys.add (toKeyName (guess["key"]));
+
+    for (const auto& chord : *chords)
+        analysis.chords.add (chord["name"].toString());
+
+    destination = std::move (analysis);
+    return juce::Result::ok();
 }
 
 juce::Result CoProducerClient::readBeat (const juce::var& source, GeneratedBeat& destination)
@@ -81,7 +125,7 @@ juce::Result CoProducerClient::readBeat (const juce::var& source, GeneratedBeat&
 
     GeneratedBeat beat;
     beat.name = source["name"].toString();
-    beat.key = (source["key"]["root"].toString() + " " + source["key"]["mode"].toString()).trim();
+    beat.key = toKeyName (source["key"]);
     beat.tempoBpm = project.tempoBpm;
     beat.patterns = std::move (project.patterns);
     beat.playlist = std::move (project.playlist);
@@ -89,13 +133,14 @@ juce::Result CoProducerClient::readBeat (const juce::var& source, GeneratedBeat&
     return juce::Result::ok();
 }
 
-void CoProducerClient::send (const juce::String& path, const juce::var& body, Callback newCallback)
+void CoProducerClient::send (const juce::String& path, const juce::var& body, int timeoutMs, Callback newCallback)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
     cancel();
     requestPath = path;
     requestBody = juce::JSON::toString (body, true);
+    requestTimeoutMs = timeoutMs;
     callback = std::move (newCallback);
     startThread();
 }
@@ -123,7 +168,7 @@ void CoProducerClient::run()
     if (const auto result = makeSureServiceRuns(); result.failed())
         response = { result, {} };
     else
-        response = exchange ("POST", requestPath, requestBody, options.answerTimeoutMs);
+        response = exchange ("POST", requestPath, requestBody, requestTimeoutMs);
 
     if (! threadShouldExit())
         triggerAsyncUpdate();

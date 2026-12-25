@@ -50,6 +50,7 @@ An export matches what is heard, including the master volume, which starts at -3
 Implemented from Milestone 4:
 
 - Co-Producer panel: describe a beat, listen to it with your own samples and mixer, then replace your patterns with it or add it after your song. Everything it makes can be edited
+- Analysis of a reference track: tempo, key, chords and the typical drum bar. Use them in the description of a beat, or add the drum bar as a pattern
 - A built-in engine that is free and works offline, or Claude with your own Anthropic account
 
 The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
@@ -57,6 +58,7 @@ The co-producer needs a one-time setup: install Python 3.11, then run `ai_backen
 ### Known Limitations
 
 - The co-producer is found through the repository folder, so the app has to stay inside it, as it does after a build.
+- The analysis assumes a steady tempo in 4/4. It often gets the key right, but can confuse keys that share most of their notes. Without Demucs, bass notes can appear as extra kicks.
 - Generated drums are silent until each drum channel has a sample.
 
 - The piano roll has one channel. There is no undo or multiple selection yet.
@@ -86,7 +88,6 @@ In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`)
 ## Planned Features
 
 - Mixer routing: sends and groups
-- Reference-track groove, chord, BPM, and key extraction
 
 ## Architecture
 
@@ -112,14 +113,12 @@ Located in `ai_backend/`.
 
 A local FastAPI service. It turns a text prompt into an editable beat, either offline or with Claude. See [ai_backend/README.md](ai_backend/README.md).
 
-Planned responsibilities:
+It also analyzes reference tracks:
 
-- Reference-track analysis
-- BPM and beat-grid detection
-- Key and chord extraction
-- Groove and velocity analysis
+- BPM and the first downbeat
+- Key and chords
+- Drum groove with velocities and swing
 - Optional Demucs stem separation
-- Optional Basic Pitch/librosa MIDI extraction
 
 The AI backend generates structured musical data. It does not generate or distribute copyrighted audio.
 

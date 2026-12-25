@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import builtin_planner, claude_planner
 from .errors import BackendError
-from .models import MAX_SEED, Beat, BeatRequest, EngineStatus, Health
+from .models import MAX_SEED, Analysis, AnalysisRequest, Beat, BeatRequest, EngineStatus, Health
 from .render import render_beat
 
 CLIENT_HEADER = "x-ai-daw"
@@ -90,5 +90,12 @@ def create_app() -> FastAPI:
         seed = secrets.randbelow(MAX_SEED + 1) if request.seed is None else request.seed
         planner = claude_planner if request.engine == "claude" else builtin_planner
         return render_beat(planner.plan_beat(request.prompt, seed), request.engine, seed)
+
+    @app.post("/v1/analyses")
+    def create_analysis(request: AnalysisRequest) -> Analysis:
+        # Imported here because it is slow, and most requests do not need it.
+        from .analysis import analyze
+
+        return analyze(request.path)
 
     return app

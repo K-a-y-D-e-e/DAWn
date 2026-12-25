@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "GeneratedBeat.h"
+#include "ReferenceAnalysis.h"
 
 /** Talks to the Python service in ai_backend/, and starts it when it is needed.
 
@@ -20,15 +21,19 @@ public:
         int port = defaultPort;
         juce::StringArray launchCommand = getDefaultLaunchCommand();    // empty if the service is not set up
         int answerTimeoutMs = 400000;      // a language model may think for minutes, and try twice
+        int analysisTimeoutMs = 40 * 60 * 1000;    // separating the instruments is very slow without a graphics card
     };
 
     CoProducerClient();
     explicit CoProducerClient (Options);
     ~CoProducerClient() override;
 
-    /** Asks for a beat. Only one request runs at a time, and a new one replaces it. */
+    // Only one request runs at a time, and a new one replaces it.
     void requestBeat (const juce::String& prompt, const juce::String& engine,
                       std::function<void (const juce::Result&, const GeneratedBeat&)> onFinished);
+
+    /** Asks what a track is like. The service reads the file itself. */
+    void requestAnalysis (const juce::File&, std::function<void (const juce::Result&, const ReferenceAnalysis&)> onFinished);
 
     /** Drops the current request, whose callback is then not called. */
     void cancel();
@@ -37,6 +42,9 @@ public:
 
     /** Reads an "ai-daw.beat" document. All-or-nothing, as for a project file. */
     static juce::Result readBeat (const juce::var&, GeneratedBeat& destination);
+
+    /** Reads an "ai-daw.analysis" document. All-or-nothing. */
+    static juce::Result readAnalysis (const juce::var&, ReferenceAnalysis& destination);
 
     /** The command that starts the service of this repository, if it has been set up. */
     static juce::StringArray getDefaultLaunchCommand();
@@ -50,7 +58,7 @@ private:
 
     using Callback = std::function<void (const Response&)>;
 
-    void send (const juce::String& path, const juce::var& body, Callback);
+    void send (const juce::String& path, const juce::var& body, int timeoutMs, Callback);
     void run() override;
     void handleAsyncUpdate() override;
 
@@ -62,6 +70,7 @@ private:
 
     // Set before the thread starts, and read after it has finished.
     juce::String requestPath, requestBody;
+    int requestTimeoutMs = 0;
     Response response;
     Callback callback;
 
