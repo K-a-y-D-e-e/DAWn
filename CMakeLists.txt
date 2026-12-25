@@ -84,6 +84,7 @@ target_sources(AIDrivenDAWTests PRIVATE
     tests/TestMain.cpp
     tests/CoProducerTests.cpp
     tests/ExportTests.cpp
+    tests/InstalledAppTests.cpp
     tests/MixerTests.cpp
     tests/PianoRollTests.cpp
     tests/PlaylistTests.cpp

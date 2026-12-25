@@ -346,8 +346,8 @@ An `ai-daw.analysis-request` has the `path` of an audio file on this computer, w
 - `groove` is an `ai-daw.step-pattern` with the steps that are played in at least half of the bars.
 - `separated` tells whether Demucs separated the instruments first. It is optional.
 
-The app starts the service from `ai_backend/.venv` when a request finds none running, and talks to it on a
-background thread. It checks a beat with the same rules as a project file before using it.
+The app starts the service when a request finds none running, and talks to it on a background thread. It uses the
+Python in `ai_backend/python` of the installed app, or the one in `ai_backend/.venv` that `setup.bat` makes. It checks a beat with the same rules as a project file before using it.
 
 ## 5. Milestone Roadmap
 

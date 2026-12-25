@@ -1,6 +1,6 @@
 #include <JuceHeader.h>
 
-/** Runs all tests, or only those whose name is given. */
+/** Runs all tests, or only those whose name is given. Those of the installed app only run by name. */
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juce;   // Tracktion needs a message thread
@@ -10,8 +10,8 @@ int main (int argc, char* argv[])
 
     juce::Array<juce::UnitTest*> tests;
 
-    for (auto* test : juce::UnitTest::getTestsInCategory ("AIDrivenDAW"))
-        if (argc < 2 || test->getName() == argv[1])
+    for (auto* test : juce::UnitTest::getAllTests())
+        if (argc < 2 ? test->getCategory() == "AIDrivenDAW" : test->getName() == argv[1])
             tests.add (test);
 
     runner.runTests (tests);

@@ -4,6 +4,14 @@ A commercial-grade, FL Studio-inspired Digital Audio Workstation built for beat 
 
 The project is designed around editable musical data—MIDI, drum patterns, grooves, and synth/plugin triggers—so generated material remains controllable and suitable for commercial production.
 
+## Install
+
+1. Download `AI-Driven-DAW-Setup.exe` from the [latest release](https://github.com/K-a-y-D-e-e/DAWn/releases/latest).
+2. Run it. Windows may say that it protected your PC, because the installer is not signed. Choose **More info**, then **Run anyway**.
+3. Start **AI Driven DAW** from the Start menu or the desktop.
+
+It needs 64-bit Windows 10 or 11, and nothing else: the grand piano, the co-producer and its Python are included. It installs for your user account only, without administrator rights. To update, run a newer installer. To remove it, use **Installed apps** in the Windows settings.
+
 ## Current Status
 
 Milestone 1 and Milestone 2 are complete and merged into `main`. The features of Milestone 3 are built and under review.
@@ -55,11 +63,12 @@ Implemented from Milestone 4:
 - Analysis of a reference track: tempo, key, chords and the typical drum bar. Use them in the description of a beat, or add the drum bar as a pattern
 - It is free and works offline. Two small AI models were trained for this project. One learned from real drummers and trap loops, and plays the drums of trap, boom bap, lo-fi and R&B beats. The other learned from traditional and classical pieces, and writes a melody that follows the key and the 808s. Genre rules write the rest: the bass, the arrangement, and the drums of the other genres. It does not write piano parts yet
 
-The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
+The installed app includes the co-producer. If you build the app yourself, install Python 3.11 and run `ai_backend/setup.bat` once. The app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
 
 ### Known Limitations
 
-- The co-producer is found through the repository folder, so the app has to stay inside it, as it does after a build.
+- An app that you build yourself finds the co-producer through the repository folder, so it has to stay inside it. The installed app does not need the repository.
+- The installed app cannot use Demucs, which is optional for reference tracks. For that, build the app yourself.
 - The analysis assumes a steady tempo in 4/4. It often gets the key right, but can confuse keys that share most of their notes. Without Demucs, bass notes can appear as extra kicks.
 - Generated drums are silent until each drum channel has a sample.
 
@@ -195,6 +204,18 @@ If CMake requires an explicit Visual Studio generator, use the generator install
 cmake -S . -B build -G "<installed Visual Studio generator>" -A x64
 cmake --build build --config Release --target AIDrivenDAW --parallel
 ```
+
+### Build the installer
+
+This needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) and an internet connection. Build the app first, then run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\package.ps1
+```
+
+It writes `build\installer\AI-Driven-DAW-Setup.exe`.
+
+GitHub also builds and tests the installer for every pull request, and keeps it for 30 days under **Artifacts** on the page of the "Windows build" run. To release a version, raise `VERSION` in `CMakeLists.txt`, then publish a release on GitHub. The installer is added to the release about half an hour later.
 
 ## Tests
 

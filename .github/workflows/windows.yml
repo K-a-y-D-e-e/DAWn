@@ -2,6 +2,8 @@ name: Windows build
 
 on:
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -25,3 +27,38 @@ jobs:
         run: cmake --build build --config Release --target AIDrivenDAW AIDrivenDAWTests --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      - name: Get Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Make the installer
+        run: ./installer/package.ps1
+      - name: Test the installed app
+        run: ./installer/test.ps1
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AI-Driven-DAW-Setup
+          path: build/installer/AI-Driven-DAW-Setup.exe
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: build/installer/screenshot.png
+          retention-days: 30
+
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AI-Driven-DAW-Setup
+      - run: gh release upload "$TAG" AI-Driven-DAW-Setup.exe --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
