@@ -1,5 +1,6 @@
 #include "TestHelpers.h"
 #include "CoProducerClient.h"
+#include "PatternSerializer.h"
 #include "ProjectSerializer.h"
 #include "Sequence.h"
 
@@ -114,6 +115,17 @@ namespace
         return beat;
     }
 
+    juce::var makeAnalysis()
+    {
+        DrumPattern groove;
+        groove.setStep (1, 4, { true, 99, 0 });
+        const auto analysis = juce::JSON::parse (R"({"schema": "ai-daw.analysis", "version": 1, "tempo_bpm": 92.5, "tempo_steadiness": 0.9,
+            "keys": [{"key": {"root": "F#", "mode": "minor"}, "confidence": 0.7}, {"key": {"root": "A", "mode": "major"}, "confidence": 0.2}],
+            "chords": [{"name": "F#m"}, {"name": "D"}, {"name": "F#m"}, {"name": "D"}, {"name": "E"}]})");
+        analysis.getDynamicObject()->setProperty ("groove", juce::JSON::parse (PatternSerializer::toJson (groove)));
+        return analysis;
+    }
+
     struct Outcome
     {
         juce::Result result { juce::Result::ok() };
@@ -212,6 +224,38 @@ public:
             expect (sent.startsWith ("POST /v1/beats HTTP/1.1\r\n") && sent.contains ("X-AI-DAW: 1\r\n"));
             const auto body = juce::JSON::parse (sent.fromFirstOccurrenceOf ("\r\n\r\n", false, false));
             expect (body["schema"] == juce::var ("ai-daw.beat-request") && body["prompt"] == juce::var (prompt) && body["engine"] == juce::var ("builtin"));
+        }
+
+        beginTest ("A reference track is analyzed");
+        {
+            FakeService service ({ healthy, FakeService::answer (200, juce::JSON::toString (makeAnalysis())) });
+            CoProducerClient client (optionsFor (service.port));
+            const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("song.mp3");
+            ReferenceAnalysis analysis;
+            client.requestAnalysis (file, [&] (const juce::Result& result, const ReferenceAnalysis& found)
+            {
+                expect (result.wasOk(), result.getErrorMessage());
+                analysis = found;
+            });
+
+            for (int i = 0; i < 500 && client.isBusy(); ++i)
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+
+            const auto sent = service.getRequests()[1];
+            expect (sent.startsWith ("POST /v1/analyses "));
+            expect (juce::JSON::parse (sent.fromFirstOccurrenceOf ("\r\n\r\n", false, false))["path"] == juce::var (file.getFullPathName()));
+            expectEquals (analysis.toDescription(), juce::String ("92.5 BPM, F# minor, chords F#m D"));
+            expect (analysis.isTempoSteady && analysis.keys[1] == "A major");
+            expectEquals (analysis.groove.getStep (1, 4).velocity, 99);
+
+            for (const auto* property : { "schema", "tempo_bpm", "keys", "chords", "groove" })
+            {
+                const auto wrong = makeAnalysis();
+                wrong.getDynamicObject()->removeProperty (property);
+                expect (CoProducerClient::readAnalysis (wrong, analysis).failed(), property);
+            }
+
+            expectEquals (analysis.tempoBpm, 92.5);
         }
 
         beginTest ("Problems are explained");

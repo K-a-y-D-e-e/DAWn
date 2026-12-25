@@ -11,7 +11,7 @@ namespace TestHelpers
         ~TemporaryFolder()    { folder.deleteRecursively(); }
 
         const juce::File folder { juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                      .getNonexistentChildFile ("AIDrivenDAWTests", {}) };
+                                      .getChildFile ("AIDrivenDAWTests " + juce::Uuid().toString()) };    // several test runs may overlap
     };
 
     /** Writes a mono WAV. At 0 Hz it holds a constant level, whose start and gain are easy to find in a render. */

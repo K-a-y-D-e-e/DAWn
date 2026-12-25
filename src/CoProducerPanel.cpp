@@ -21,20 +21,7 @@ CoProducerPanel::CoProducerPanel()
     prompt.onTextChange = [this] { updateControls(); };
     addAndMakeVisible (prompt);
 
-    generateButton.onClick = [this]
-    {
-        if (client.isBusy())
-        {
-            client.cancel();
-            stopTimer();
-            showMessage ("Cancelled", false);
-            updateControls();
-        }
-        else
-        {
-            generate();
-        }
-    };
+    generateButton.onClick = [this] { generate(); };
     addAndMakeVisible (generateButton);
 
     message.setFont (Studio::Fonts::body());
@@ -56,11 +43,118 @@ CoProducerPanel::CoProducerPanel()
     for (auto* child : std::initializer_list<juce::Component*> { &beatName, &beatDetails, &previewButton, &replaceButton, &addButton })
         addChildComponent (child);
 
+    referenceTitle.setFont (Studio::Fonts::heading());
+    referenceDetails.setFont (Studio::Fonts::body());
+    referenceDetails.setColour (juce::Label::textColourId, C::textMuted);
+    referenceDetails.setJustificationType (juce::Justification::topLeft);
+    referenceTitle.setText ("Reference track", juce::dontSendNotification);
+    referenceDetails.setText ("Find the tempo, key, chords and drum groove of a WAV, MP3, FLAC or OGG file. It is analyzed on this computer.",
+                              juce::dontSendNotification);
+    analyzeButton.onClick = [this] { chooseReference(); };
+    useReferenceButton.setTooltip ("Put the tempo, key and chords into the description. The co-producer follows the tempo and key.");
+    useReferenceButton.onClick = [this] { useReferenceInPrompt(); };
+    addGrooveButton.setTooltip ("Add the typical drum bar of the track as a new pattern");
+    addGrooveButton.onClick = [this]
+    {
+        GeneratedBeat groove;
+        groove.name = "Groove";
+        groove.patterns = { { "Groove", reference->groove, {} } };
+        onAdd (groove);
+    };
+
+    for (auto* child : std::initializer_list<juce::Component*> { &referenceTitle, &referenceDetails, &analyzeButton })
+        addAndMakeVisible (child);
+
+    addChildComponent (useReferenceButton);
+    addChildComponent (addGrooveButton);
     updateControls();
+}
+
+/** Makes the button cancel the request that has just been sent. */
+void CoProducerPanel::start (juce::TextButton& button, const juce::String& newActivity)
+{
+    cancelButton = &button;
+    activity = newActivity;
+    startTime = juce::Time::getMillisecondCounter();
+    startTimer (250);
+    timerCallback();
+    updateControls();
+}
+
+bool CoProducerPanel::cancelRequest()
+{
+    if (! client.isBusy())
+        return false;
+
+    client.cancel();
+    stopTimer();
+    showMessage ("Cancelled", false);
+    updateControls();
+    return true;
+}
+
+void CoProducerPanel::chooseReference()
+{
+    if (cancelRequest())
+        return;
+
+    chooser = std::make_unique<juce::FileChooser> ("Choose a reference track", juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+                                                   "*.wav;*.mp3;*.flac;*.ogg");
+
+    // The chooser is a member, so destroying this component cancels the callback.
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc)
+    {
+        if (const auto file = fc.getResult(); file != juce::File())
+            analyze (file);
+    });
+}
+
+void CoProducerPanel::analyze (const juce::File& file)
+{
+    client.requestAnalysis (file, [this, file] (const juce::Result& result, const ReferenceAnalysis& analysis) { analyzed (file, result, analysis); });
+    start (analyzeButton, "Analyzing " + file.getFileName());
+}
+
+void CoProducerPanel::analyzed (const juce::File& file, const juce::Result& result, const ReferenceAnalysis& analysis)
+{
+    stopTimer();
+
+    if (result.failed())
+    {
+        showMessage (result.getErrorMessage(), true);
+    }
+    else
+    {
+        reference = analysis;
+        showMessage (analysis.isTempoSteady ? juce::String() : "The tempo of this track is not steady, so check what was found.", false);
+        referenceTitle.setText (file.getFileName(), juce::dontSendNotification);
+        referenceDetails.setText (analysis.toDescription() + (analysis.keys.size() > 1 ? "\nThe key could also be " + analysis.keys[1] + "." : juce::String()),
+                                  juce::dontSendNotification);
+    }
+
+    updateControls();
+}
+
+void CoProducerPanel::useReferenceInPrompt()
+{
+    auto text = prompt.getText().trim();
+    const auto addition = reference->toDescription();
+
+    // The one from an earlier track is replaced.
+    if (referenceInPrompt.isNotEmpty() && text.contains (referenceInPrompt))
+        text = text.replace (referenceInPrompt, addition);
+    else
+        text << (text.isEmpty() ? "" : ", ") << addition;
+
+    referenceInPrompt = addition;
+    prompt.setText (text);
 }
 
 void CoProducerPanel::generate()
 {
+    if (cancelRequest())
+        return;
+
     const auto text = prompt.getText().trim();
 
     if (text.isEmpty())
@@ -68,16 +162,13 @@ void CoProducerPanel::generate()
 
     client.requestBeat (text, "builtin",
                         [this] (const juce::Result& result, const GeneratedBeat& newBeat) { finished (result, newBeat); });
-    startTime = juce::Time::getMillisecondCounter();
-    startTimer (250);
-    timerCallback();
-    updateControls();
+    start (generateButton, "Creating a beat");
 }
 
 void CoProducerPanel::timerCallback()
 {
     const auto seconds = (juce::Time::getMillisecondCounter() - startTime) / 1000;
-    showMessage ("Creating a beat... " + juce::String (seconds) + " s", false);
+    showMessage (activity + "... " + juce::String (seconds) + " s", false);
 }
 
 void CoProducerPanel::finished (const juce::Result& result, const GeneratedBeat& newBeat)
@@ -123,8 +214,13 @@ void CoProducerPanel::setPreviewing (bool shouldPreview)
 
 void CoProducerPanel::updateControls()
 {
-    generateButton.setButtonText (client.isBusy() ? "Cancel" : "Create Beat");
-    generateButton.setEnabled (client.isBusy() || prompt.getText().trim().isNotEmpty());
+    const bool isCreating = client.isBusy() && cancelButton == &generateButton, isAnalyzing = client.isBusy() && cancelButton == &analyzeButton;
+    generateButton.setButtonText (isCreating ? "Cancel" : "Create Beat");
+    generateButton.setEnabled (isCreating || (! client.isBusy() && prompt.getText().trim().isNotEmpty()));
+    analyzeButton.setButtonText (isAnalyzing ? "Cancel" : "Choose a Track...");
+    analyzeButton.setEnabled (isAnalyzing || ! client.isBusy());
+    useReferenceButton.setVisible (reference.has_value());
+    addGrooveButton.setVisible (reference.has_value());
     previewButton.setButtonText (isPreviewing ? "Stop" : "Listen");
 
     for (auto* child : std::initializer_list<juce::Component*> { &beatName, &beatDetails, &previewButton, &replaceButton, &addButton })
@@ -141,14 +237,20 @@ void CoProducerPanel::showMessage (const juce::String& text, bool isError)
 
 juce::Rectangle<int> CoProducerPanel::getResultArea() const
 {
-    return getLocalBounds().withTrimmedTop (M::panelHeaderHeight).reduced (M::sectionGap).removeFromRight ((getWidth() - 3 * M::sectionGap) / 2);
+    const auto area = getLocalBounds().withTrimmedTop (M::panelHeaderHeight).reduced (M::sectionGap).removeFromRight ((getWidth() - 3 * M::sectionGap) / 2);
+    return area.withHeight (juce::jmin (area.getHeight(), 170));
+}
+
+juce::Rectangle<int> CoProducerPanel::getReferenceArea() const
+{
+    return getLocalBounds().reduced (M::sectionGap, 0).withTop (getResultArea().getBottom() + M::sectionGap).withHeight (84);
 }
 
 void CoProducerPanel::paint (juce::Graphics& g)
 {
     Studio::drawPanel (g, getLocalBounds(), "CO-PRODUCER");
-    const auto area = getResultArea();
-    Studio::drawSurface (g, area.withHeight (juce::jmin (area.getHeight(), 170)).toFloat(), C::raised);
+    Studio::drawSurface (g, getResultArea().toFloat(), C::raised);
+    Studio::drawSurface (g, getReferenceArea().toFloat(), C::raised);
 
     if (! beat)
     {
@@ -156,7 +258,7 @@ void CoProducerPanel::paint (juce::Graphics& g)
         g.setFont (Studio::Fonts::body());
         g.drawFittedText ("Your beat appears here. You get drum patterns, an 808 line and an arrangement that you can edit. "
                           "It plays with your own samples.",
-                          area.withHeight (juce::jmin (area.getHeight(), 170)).reduced (M::sectionGap), juce::Justification::centred, 4);
+                          getResultArea().reduced (M::sectionGap), juce::Justification::centred, 4, 1.0f);
     }
 }
 
@@ -164,12 +266,12 @@ void CoProducerPanel::resized()
 {
     auto area = getLocalBounds().withTrimmedTop (M::panelHeaderHeight).reduced (M::sectionGap)
                                 .removeFromLeft ((getWidth() - 3 * M::sectionGap) / 2);
-    prompt.setBounds (area.removeFromTop (juce::jlimit (50, 96, area.getHeight() - 100)));
+    prompt.setBounds (area.removeFromTop (80));
     area.removeFromTop (M::padding);
     auto row = area.removeFromTop (M::controlHeight);
     generateButton.setBounds (row.removeFromRight (110));
     area.removeFromTop (M::padding);
-    message.setBounds (area.removeFromTop (54));
+    message.setBounds (area.removeFromTop (46));
 
     auto result = getResultArea().reduced (M::sectionGap);
     beatName.setBounds (result.removeFromTop (24));
@@ -181,4 +283,17 @@ void CoProducerPanel::resized()
     replaceButton.setBounds (buttons.removeFromLeft (130));
     buttons.removeFromLeft (M::padding);
     addButton.setBounds (buttons.removeFromLeft (120));
+
+    auto referenceArea = getReferenceArea().reduced (M::sectionGap, M::padding);
+    referenceTitle.setBounds (referenceArea.removeFromTop (22));
+    referenceArea.removeFromTop (2);
+    const auto addButtonBounds = [&referenceArea] (juce::Component& button, int width)
+    {
+        button.setBounds (referenceArea.removeFromRight (width).withHeight (M::controlHeight));
+        referenceArea.removeFromRight (M::padding);
+    };
+    addButtonBounds (analyzeButton, 130);
+    addButtonBounds (addGrooveButton, 100);
+    addButtonBounds (useReferenceButton, 140);
+    referenceDetails.setBounds (referenceArea);
 }

@@ -493,7 +493,7 @@ namespace
         {
             auto changed = getProject();
             beat.replaceIn (changed);
-            useGeneratedBeat (changed, 0);
+            useGeneratedBeat (changed, 0, ! beat.playlist.empty());
             showStatus ("Your project now has " + beat.name + ". Every step and note can be edited.", false);
         }
 
@@ -508,13 +508,17 @@ namespace
                 return;
             }
 
-            useGeneratedBeat (changed, firstNewPattern);
-            showStatus ("Added the patterns of " + beat.name + ", and placed them after your song. Your tempo stays at "
-                          + tempo.getTextFromValue (tempo.getValue()) + " BPM.", false);
+            useGeneratedBeat (changed, firstNewPattern, ! beat.playlist.empty());
+
+            if (beat.playlist.empty())
+                showStatus ("Added the pattern " + beat.name + ". Place it in the playlist to use it in your song.", false);
+            else
+                showStatus ("Added the patterns of " + beat.name + ", and placed them after your song. Your tempo stays at "
+                              + tempo.getTextFromValue (tempo.getValue()) + " BPM.", false);
         }
 
         /** Only the patterns, playlist and tempo have changed, so the plugins are left alone. */
-        void useGeneratedBeat (BeatProject& changed, int patternToShow)
+        void useGeneratedBeat (BeatProject& changed, int patternToShow, bool hasArrangement)
         {
             if (isPlaying())
                 engineHost.stopTransport();
@@ -524,8 +528,10 @@ namespace
             project.playlist = std::move (changed.playlist);
             tempo.setValue (changed.tempoBpm, juce::sendNotificationSync);
             showPattern (patternToShow);
-            setSongMode (! project.playlist.empty());
-            showView (View::playlist);
+            setSongMode (hasArrangement);
+
+            if (hasArrangement)
+                showView (View::playlist);
         }
 
         void showView (View view)

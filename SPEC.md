@@ -269,6 +269,7 @@ which web pages cannot send, so that a page in a browser cannot use the service.
 
 - `GET /v1/health` returns an `ai-daw.health` document with the engines and whether each can be used.
 - `POST /v1/beats` takes an `ai-daw.beat-request` and returns an `ai-daw.beat`.
+- `POST /v1/analyses` takes an `ai-daw.analysis-request` and returns an `ai-daw.analysis`.
 - Every problem is returned as an `ai-daw.error` with a `code` and a `message` for the user.
 
 ```json
@@ -304,8 +305,32 @@ which web pages cannot send, so that a page in a browser cannot use the service.
 - A note may have a `pitch_bend` list. Each entry has an `offset_ticks` from the start of the note
   and a `value` from -8192 to 8192, where 8192 is 12 semitones up. The pitch moves in a straight
   line from one entry to the next.
-- The app starts the service from `ai_backend/.venv` when a request finds none running, and talks to it
-  on a background thread. It checks a beat with the same rules as a project file before using it.
+
+An `ai-daw.analysis-request` has the `path` of an audio file on this computer, which is 8 seconds to
+15 minutes long. The answer describes the track, without its audio or melody:
+
+```json
+{
+  "schema": "ai-daw.analysis",
+  "version": 1,
+  "duration_seconds": 184.2,
+  "tempo_bpm": 142.0,
+  "tempo_steadiness": 0.97,
+  "first_downbeat_seconds": 0.412,
+  "keys": [{ "key": { "root": "F#", "mode": "minor" }, "confidence": 0.71 }],
+  "chords": [{ "name": "F#m", "start_beat": 0, "beats": 4 }],
+  "groove": {},
+  "separated": false
+}
+```
+
+- `keys` has the three likeliest keys, the best first.
+- `chords` are major or minor. `start_beat` counts from the first downbeat.
+- `groove` is an `ai-daw.step-pattern` with the steps that are played in at least half of the bars.
+- `separated` tells whether Demucs separated the instruments first. It is optional.
+
+The app starts the service from `ai_backend/.venv` when a request finds none running, and talks to it on a
+background thread. It checks a beat with the same rules as a project file before using it.
 
 ## 5. Milestone Roadmap
 
