@@ -239,8 +239,8 @@ namespace
 
         const auto id = source["unique_id"].toString();
 
-        if (source["name"].toString().isEmpty() || id.isEmpty() || id.length() > 8 || ! id.containsOnly ("0123456789abcdefABCDEF"))
-            return fail ("A plugin has an invalid name or unique_id.");
+        if (id.isEmpty() || id.length() > 8 || ! id.containsOnly ("0123456789abcdefABCDEF"))
+            return fail ("A plugin has an invalid unique_id.");
 
         auto& description = plugin.description;
         description.pluginFormatName = source["format"].toString();
@@ -269,7 +269,7 @@ namespace
         const auto* list = source.getArray();
 
         if (list == nullptr || list->size() > PluginState::maxEffects)
-            return fail ("A channel can have 0-" + juce::String (PluginState::maxEffects) + " effects.");
+            return fail ("A channel or the master can have 0-" + juce::String (PluginState::maxEffects) + " effects.");
 
         for (const auto& item : *list)
         {

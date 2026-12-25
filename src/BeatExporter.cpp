@@ -130,9 +130,6 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
         playback->setPan (index, static_cast<float> (channel.pan));
     }
 
-    if (const auto update = playback->update (sequence); update.isError)
-        return juce::Result::fail (update.message);
-
     // Bypassed effects do nothing, so it does not matter if one is missing.
     std::erase_if (heard.masterEffects, [] (const auto& effect) { return effect.bypassed; });
 
@@ -143,6 +140,10 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
 
     if (const auto missing = plugins->restore (heard); ! missing.isEmpty())
         return juce::Result::fail ("Cannot load " + missing.joinIntoString (", ") + ". Scan for plugins, or remove it from the mixer.");
+
+    // After the plugins, because an instrument plays instead of the sample.
+    if (const auto update = playback->update (sequence); update.isError)
+        return juce::Result::fail (update.message);
 
     length = edit->getTransport().getLoopRange().getLength();
     const auto tracks = te::getAudioTracks (*edit);
