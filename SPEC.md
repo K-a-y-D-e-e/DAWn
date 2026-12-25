@@ -184,13 +184,13 @@ All musical positions use integer ticks. The default resolution is PPQ 960.
 
 ### Project File
 
-A saved beat is one JSON document. It embeds the step pattern unchanged, and adds the
-tempo and each channel's sample and mixer settings. The numbers below are examples.
+A saved song is one JSON document. It holds the patterns, the playlist that arranges them,
+the tempo and each channel's sample and mixer settings. The numbers below are examples.
 
 ```json
 {
   "schema": "ai-daw.project",
-  "version": 1,
+  "version": 2,
   "tempo_bpm": 143.0,
   "channels": [
     {
@@ -205,26 +205,39 @@ tempo and each channel's sample and mixer settings. The numbers below are exampl
       "soloed": false
     }
   ],
-  "pattern": { "schema": "ai-daw.step-pattern", "version": 1 },
-  "melody": {
-    "bars": 4,
-    "events": [
-      { "type": "note", "start_tick": 0, "duration_ticks": 960, "note": 36, "velocity": 100 }
-    ]
-  }
+  "patterns": [
+    {
+      "name": "Verse",
+      "drums": { "schema": "ai-daw.step-pattern", "version": 1 },
+      "melody": {
+        "bars": 4,
+        "events": [
+          { "type": "note", "start_tick": 0, "duration_ticks": 960, "note": 36, "velocity": 100 }
+        ]
+      }
+    }
+  ],
+  "playlist": [
+    { "pattern": 0, "track": 0, "start_bar": 0 }
+  ]
 }
 ```
 
-- `pattern` is a complete step-pattern document, shortened here.
+- `patterns` has 1-99 entries. Each has a name, `drums` and a `melody`.
+- `drums` is a complete step-pattern document, shortened here.
+- `playlist` may be empty. `pattern` is an index into `patterns`, `track` is 0-7 and
+  `start_bar` is 0-255, in bars of 3840 ticks. Tracks only affect the layout.
 - `sample` is `null` for a channel without one. Samples are referenced, not copied.
 - `relative_path` is relative to the project file and is tried first, so a folder holding
   the project and its samples can be moved. It is left out across different drives.
 - `tempo_bpm` is 20-300, `volume_db` is -60 to 6 and `pan` is -1 to 1.
 - `channels` holds the four drum lanes and `bass`, which plays the melody. Without a
   sample, `bass` uses a built-in sine synth. Its sample sounds at its own pitch on note 36.
-- `melody` holds the piano roll. `bars` is 1-8: how many times the pattern plays before the
-  beat loops. Events have the same fields as in the MIDI schema above. It may be left out.
-- A plain step-pattern file can also be opened. It replaces only the pattern.
+- `melody` holds the piano roll. `bars` is 1-8: how many times the drums play before the
+  pattern loops. Events have the same fields as in the MIDI schema above. It may be left out.
+- A plain step-pattern file can also be opened. It replaces only the drums of the
+  selected pattern.
+- Version 1 files had a single `pattern` and `melody` at the top level. They can still be opened.
 
 ## 5. Milestone Roadmap
 

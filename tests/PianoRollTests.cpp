@@ -10,8 +10,9 @@ public:
     {
         beginTest ("A note added at the very end of the loop is not too short to use");
         {
-            Melody melody;
-            PianoRollComponent pianoRoll (melody);
+            BeatPattern pattern;
+            const auto& melody = pattern.melody;
+            PianoRollComponent pianoRoll (pattern);
             pianoRoll.setBounds (0, 0, 900, 300);
 
             juce::Component* grid = nullptr;

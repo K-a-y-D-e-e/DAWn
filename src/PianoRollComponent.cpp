@@ -63,9 +63,9 @@ public:
 
         owner.paintTimeLines (g, notesArea);
 
-        for (size_t i = 0; i < owner.melody.notes.size(); ++i)
+        for (size_t i = 0; i < owner.getMelody().notes.size(); ++i)
         {
-            const auto& n = owner.melody.notes[i];
+            const auto& n = owner.getMelody().notes[i];
 
             if (n.startTick >= owner.getLoopTicks())
                 continue;
@@ -103,7 +103,7 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        auto& notes = owner.melody.notes;
+        auto& notes = owner.getMelody().notes;
         const int index = findNote (e.getPosition());
 
         if (e.x < keyboardWidth)
@@ -201,13 +201,13 @@ private:
 
     MelodyNote* getSelected()
     {
-        return owner.selected >= 0 ? &owner.melody.notes[static_cast<size_t> (owner.selected)] : nullptr;
+        return owner.selected >= 0 ? &owner.getMelody().notes[static_cast<size_t> (owner.selected)] : nullptr;
     }
 
     /** The topmost note at a position, or -1. */
     int findNote (juce::Point<int> position) const
     {
-        const auto& notes = owner.melody.notes;
+        const auto& notes = owner.getMelody().notes;
 
         if (position.x >= keyboardWidth)
             for (int i = static_cast<int> (notes.size()); --i >= 0;)
@@ -221,7 +221,7 @@ private:
     bool isOnResizeHandle (int index, int x) const
     {
         // Short notes keep most of their width for moving.
-        const auto bounds = getBounds (owner.melody.notes[static_cast<size_t> (index)]);
+        const auto bounds = getBounds (owner.getMelody().notes[static_cast<size_t> (index)]);
         return static_cast<float> (x) > bounds.getRight() - juce::jmin (static_cast<float> (resizeHandleWidth), bounds.getWidth() / 3.0f);
     }
 
@@ -269,7 +269,7 @@ private:
         if (index < 0)
             return;
 
-        owner.melody.notes.erase (owner.melody.notes.begin() + index);
+        owner.getMelody().notes.erase (owner.getMelody().notes.begin() + index);
         owner.select (-1);
         owner.changed();
     }
@@ -320,7 +320,7 @@ public:
 
         const auto draw = [&] (size_t i)
         {
-            const auto& n = owner.melody.notes[i];
+            const auto& n = owner.getMelody().notes[i];
 
             if (n.startTick >= owner.getLoopTicks())
                 return;
@@ -330,7 +330,7 @@ public:
             g.fillRect (owner.tickToX (n.startTick), static_cast<float> (getHeight()) - height, 4.0f, height);
         };
 
-        for (size_t i = 0; i < owner.melody.notes.size(); ++i)
+        for (size_t i = 0; i < owner.getMelody().notes.size(); ++i)
             draw (i);
 
         if (owner.selected >= 0)
@@ -346,7 +346,7 @@ public:
         float nearest = 10.0f;
         dragTick = -1;
 
-        for (const auto& n : owner.melody.notes)
+        for (const auto& n : owner.getMelody().notes)
         {
             const float distance = std::abs (owner.tickToX (n.startTick) + 2.0f - e.position.x);
 
@@ -357,7 +357,7 @@ public:
             }
         }
 
-        if (owner.selected >= 0 && owner.melody.notes[static_cast<size_t> (owner.selected)].startTick != dragTick)
+        if (owner.selected >= 0 && owner.getMelody().notes[static_cast<size_t> (owner.selected)].startTick != dragTick)
             owner.select (-1);
 
         mouseDrag (e);
@@ -370,10 +370,10 @@ public:
 
         const int velocity = juce::jlimit (1, 127, juce::roundToInt (127.0f * (1.0f - e.position.y / static_cast<float> (getHeight()))));
 
-        for (size_t i = 0; i < owner.melody.notes.size(); ++i)
+        for (size_t i = 0; i < owner.getMelody().notes.size(); ++i)
             if (owner.selected >= 0 ? static_cast<int> (i) == owner.selected
-                                    : owner.melody.notes[i].startTick == dragTick)
-                owner.melody.notes[i].velocity = velocity;
+                                    : owner.getMelody().notes[i].startTick == dragTick)
+                owner.getMelody().notes[i].velocity = velocity;
 
         owner.changed();
     }
@@ -384,8 +384,8 @@ private:
 };
 
 //==============================================================================
-PianoRollComponent::PianoRollComponent (Melody& melodyToEdit)
-    : melody (melodyToEdit), grid (std::make_unique<Grid> (*this)), velocityLane (std::make_unique<VelocityLane> (*this))
+PianoRollComponent::PianoRollComponent (BeatPattern& patternToEdit)
+    : pattern (&patternToEdit), grid (std::make_unique<Grid> (*this)), velocityLane (std::make_unique<VelocityLane> (*this))
 {
     const auto setUpLabel = [this] (juce::Label& label, const juce::String& text)
     {
@@ -419,7 +419,7 @@ PianoRollComponent::PianoRollComponent (Melody& melodyToEdit)
     length.setTooltip ("How long the beat runs before it loops. The drum pattern repeats every bar.");
     length.onChange = [this]
     {
-        melody.bars = length.getSelectedId();
+        getMelody().bars = length.getSelectedId();
         select (-1);
         changed();
     };
@@ -430,29 +430,22 @@ PianoRollComponent::PianoRollComponent (Melody& melodyToEdit)
     addAndMakeVisible (viewport);
     addAndMakeVisible (*velocityLane);
 
-    refresh();
+    setPattern (patternToEdit);
 }
 
 PianoRollComponent::~PianoRollComponent() = default;
 
-void PianoRollComponent::setBarLength (int ticks)
+void PianoRollComponent::setPattern (BeatPattern& patternToEdit)
 {
-    if (barTicks != ticks)
-    {
-        barTicks = ticks;
-        repaintNotes();
-    }
-}
-
-void PianoRollComponent::refresh()
-{
+    pattern = &patternToEdit;
     selected = -1;
 
     // A file may have a length that is not offered here.
-    length.setSelectedId (melody.bars, juce::dontSendNotification);
+    const int bars = getMelody().bars;
+    length.setSelectedId (bars, juce::dontSendNotification);
 
-    if (length.getSelectedId() != melody.bars)
-        length.setText (juce::String (melody.bars) + " bars", juce::dontSendNotification);
+    if (length.getSelectedId() != bars)
+        length.setText (juce::String (bars) + " bars", juce::dontSendNotification);
 
     repaintNotes();
 }
@@ -498,7 +491,7 @@ void PianoRollComponent::paintTimeLines (juce::Graphics& g, juce::Rectangle<int>
         drawLines (getSnapTicks(), C::text.withAlpha (0.06f));
 
     drawLines (beat, C::text.withAlpha (0.12f));
-    drawLines (barTicks, C::textMuted.withAlpha (0.7f));
+    drawLines (pattern->drums.getLengthTicks(), C::textMuted.withAlpha (0.7f));
 }
 
 void PianoRollComponent::select (int noteIndex)

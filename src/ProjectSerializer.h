@@ -4,7 +4,7 @@
 #include "BeatProject.h"
 
 /** Converts a BeatProject to and from the "ai-daw.project" JSON schema, which
-    embeds the pattern as an "ai-daw.step-pattern" document.
+    embeds each drum pattern as an "ai-daw.step-pattern" document.
 
     These functions allocate and block, so call them from the message thread only.
 
@@ -25,7 +25,7 @@ namespace ProjectSerializer
     juce::Result saveToFile (const BeatProject&, const juce::File&);
 
     /** Also accepts a pattern file from before projects existed. That replaces only
-        the pattern and leaves the rest of the destination as it is.
+        the drums of the given pattern and leaves the rest of the destination as it is.
     */
-    juce::Result loadFromFile (const juce::File&, BeatProject& destination);
+    juce::Result loadFromFile (const juce::File&, BeatProject& destination, int patternIndex = 0);
 }

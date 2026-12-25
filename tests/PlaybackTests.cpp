@@ -40,11 +40,11 @@ public:
             pattern.setEnabled (0, 3, true);
             pattern.setEnabled (0, 4, true);
             pattern.setMicroOffsetTicks (0, 4, -20);
-            expectEquals (playback.update (pattern, {}).message, juce::String());
+            expectEquals (playback.update (sequence (pattern)).message, juce::String());
             expectStarts (*host.edit, { 0.0, 0.384, 0.47 });
 
             host.edit->tempoSequence.getTempo (0)->setBpm (62.5);
-            playback.update (pattern, {});
+            playback.update (sequence (pattern));
             expectStarts (*host.edit, { 0.0, 0.768, 0.94 });
         }
 
@@ -57,33 +57,33 @@ public:
             DrumPattern pattern;
             pattern.setEnabled (0, 0, true);
             pattern.setEnabled (0, 4, true);
-            playback.update (pattern, {});
+            playback.update (sequence (pattern));
             const auto before = getClips (*host.edit);
 
             pattern.setVelocity (0, 0, 40);
             pattern.setEnabled (0, 8, true);
             pattern.setEnabled (0, 4, false);
-            playback.update (pattern, {});
+            playback.update (sequence (pattern));
             const auto after = getClips (*host.edit);
 
             expectEquals (after.size(), 2);
-            expect (after[0] == before[0]);
-            expectWithinAbsoluteError (dynamic_cast<tracktion::AudioClipBase*> (after[0])->getGain(), 40.0f / 127.0f, 0.001f);
+            expect (after.contains (before[0]));
+            expectWithinAbsoluteError (dynamic_cast<tracktion::AudioClipBase*> (before[0])->getGain(), 40.0f / 127.0f, 0.001f);
 
             const auto other = TestHelpers::writeSample (temp.folder.getChildFile ("other.wav"), 0.5f, 0.02);
             playback.setSample (0, other);
-            playback.update (pattern, {});
+            playback.update (sequence (pattern));
             expectEquals (getClips (*host.edit).size(), 2);
 
             for (auto* clip : getClips (*host.edit))
                 expect (dynamic_cast<tracktion::AudioClipBase*> (clip)->getOriginalFile() == other);
 
             playback.restoreSample (0, {});
-            expect (playback.update (pattern, {}).message.contains ("Kick"));
+            expect (playback.update (sequence (pattern)).message.contains ("Kick"));
             expect (getClips (*host.edit).isEmpty());
 
             playback.restoreSample (0, temp.folder.getChildFile ("missing.wav"));
-            expect (playback.update (pattern, {}).isError);
+            expect (playback.update (sequence (pattern)).isError);
         }
 
         beginTest ("The first hit is complete, and edits are heard while playing");
@@ -97,7 +97,7 @@ public:
             DrumPattern pattern;
             pattern.setEnabled (0, 0, true);
             pattern.setEnabled (0, 8, true);
-            playback.update (pattern, {});
+            playback.update (sequence (pattern));
 
             device.play (0.5);   // stopped, as before Play is pressed
 
@@ -107,7 +107,7 @@ public:
 
             auto audio = device.play (1.5);
             pattern.setEnabled (0, 4, true);
-            playback.update (pattern, {});
+            playback.update (sequence (pattern));
             const auto rest = device.play (2.5);
             audio.insert (audio.end(), rest.begin(), rest.end());
             transport.stop (false, false);
@@ -138,7 +138,7 @@ public:
 
             Melody melody;
             melody.notes = { { 0, 480, PatternPlayback::sampleRootNote, 127 } };
-            playback.update ({}, melody);
+            playback.update (sequence ({}, melody));
             expect (TestHelpers::findHits (device.play (0.5)).empty());
 
             playback.audition (PatternPlayback::sampleRootNote, 100);
@@ -154,7 +154,7 @@ public:
 
             auto audio = device.play (1.0);
             melody.notes.push_back ({ 2880, 480, PatternPlayback::sampleRootNote, 127 });
-            playback.update ({}, melody);
+            playback.update (sequence ({}, melody));
             const auto rest = device.play (0.9);
             audio.insert (audio.end(), rest.begin(), rest.end());
             transport.stop (false, false);
@@ -171,6 +171,11 @@ public:
     }
 
 private:
+    static Sequence sequence (const DrumPattern& drums, const Melody& melody = {})
+    {
+        return Sequence::fromPattern ({ "Pattern 1", drums, melody });
+    }
+
     static juce::Array<tracktion::Clip*> getClips (tracktion::Edit& edit)
     {
         return tracktion::getAudioTracks (edit)[0]->getClips();

@@ -7,7 +7,14 @@ namespace
 {
     constexpr int bitDepth = 24;
 
-    bool isAudible (const BeatProject& project, int index)
+    Sequence getSequence (const BeatProject& project, const ExportOptions& options)
+    {
+        return options.wholeSong ? Sequence::fromSong (project)
+                                 : Sequence::fromPattern (project.patterns[static_cast<size_t> (options.patternIndex)], options.repeats);
+    }
+
+    /** Whether a channel plays anything, taking mute and solo into account. */
+    bool isAudible (const BeatProject& project, const Sequence& sequence, int index)
     {
         const auto& channel = project.channels[static_cast<size_t> (index)];
 
@@ -19,25 +26,14 @@ namespace
                 if (other.soloed)
                     return false;
 
-        if (index == BeatProject::melodyChannel)
-        {
-            const int loopTicks = project.melody.bars * project.pattern.getLengthTicks();
-
-            return std::any_of (project.melody.notes.begin(), project.melody.notes.end(),
-                                [loopTicks] (const auto& note) { return note.startTick < loopTicks; });
-        }
-
-        for (const auto& step : project.pattern.getLane (index).steps)
-            if (step.enabled)
-                return true;
-
-        return false;
+        return index == BeatProject::melodyChannel ? ! sequence.notes.empty()
+                                                   : ! sequence.hits[static_cast<size_t> (index)].empty();
     }
 
-    juce::File getStemFile (const BeatProject& project, int channel, const juce::File& master)
+    juce::File getStemFile (int channel, const juce::File& master)
     {
         return master.getSiblingFile (master.getFileNameWithoutExtension() + " - "
-                                        + BeatProject::getChannelName (project.pattern, channel) + ".wav");
+                                        + BeatProject::getChannelName (channel) + ".wav");
     }
 
     bool reachesFullScale (te::Engine& engine, const juce::File& file)
@@ -67,13 +63,15 @@ BeatExporter::~BeatExporter()
     cancel();
 }
 
-juce::Array<juce::File> BeatExporter::getStemFiles (const BeatProject& project, const juce::File& masterFile)
+juce::Array<juce::File> BeatExporter::getStemFiles (const BeatProject& project, const juce::File& masterFile,
+                                                   const ExportOptions& options)
 {
+    const auto sequence = getSequence (project, options);
     juce::Array<juce::File> files;
 
     for (int index = 0; index < BeatProject::numChannels; ++index)
-        if (isAudible (project, index))
-            files.add (getStemFile (project, index, masterFile));
+        if (isAudible (project, sequence, index))
+            files.add (getStemFile (index, masterFile));
 
     return files;
 }
@@ -86,8 +84,11 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
     if (isRunning())
         return juce::Result::fail ("An export is already running.");
 
-    if (getStemFiles (project, masterFile).isEmpty())
-        return juce::Result::fail ("There is nothing to hear. Turn on some steps in a channel with a sample, or draw some notes.");
+    auto sequence = getSequence (project, options);
+
+    if (getStemFiles (project, masterFile, options).isEmpty())
+        return juce::Result::fail (options.wholeSong && project.playlist.empty() ? "The playlist is empty. Place some patterns in it first."
+                                       : "There is nothing to hear. Turn on some steps in a channel with a sample, or draw some notes.");
 
     edit = te::Edit::createSingleTrackEdit (engine, te::Edit::forRendering);
 
@@ -97,79 +98,50 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
     edit->tempoSequence.getTempo (0)->setBpm (project.tempoBpm);
 
     PatternPlayback playback (*edit);
+    std::array<bool, BeatProject::numChannels> audible {};
+
+    for (int index = 0; index < BeatProject::numChannels; ++index)
+        audible[static_cast<size_t> (index)] = isAudible (project, sequence, index);
 
     for (int index = 0; index < BeatProject::numChannels; ++index)
     {
         const auto& channel = project.channels[static_cast<size_t> (index)];
 
         // Muted channels, and those silenced by a solo, are left out.
-        if (! isAudible (project, index))
+        if (! audible[static_cast<size_t> (index)])
+        {
+            if (index == BeatProject::melodyChannel)
+                sequence.notes.clear();
+            else
+                sequence.hits[static_cast<size_t> (index)].clear();
+
             continue;
+        }
 
         playback.restoreSample (index, channel.sample);
         playback.setVolumeDb (index, static_cast<float> (channel.volumeDb));
         playback.setPan (index, static_cast<float> (channel.pan));
     }
 
-    if (const auto update = playback.update (project.pattern, isAudible (project, BeatProject::melodyChannel)
-                                                                    ? project.melody : Melody { project.melody.bars, {} }); update.isError)
+    if (const auto update = playback.update (sequence); update.isError)
         return juce::Result::fail (update.message);
 
-    // Repeat the loop as clips, so that tails carry over from one bar to the next.
-    const auto loopLength = edit->getTransport().getLoopRange().getLength();
-    length = loopLength * static_cast<double> (options.repeats);
+    length = edit->getTransport().getLoopRange().getLength();
     const auto tracks = te::getAudioTracks (*edit);
+    const auto end = length;
 
-    for (int index = 0; index < BeatProject::numChannels; ++index)
+    for (auto* track : tracks)
     {
-        const auto clips = tracks[index]->getClips();   // a copy, as insertion changes the list
-
-        for (auto* clip : clips)
+        for (auto* clip : track->getClips())
         {
-            if (auto* notes = dynamic_cast<te::MidiClip*> (clip))
-            {
-                for (int repeat = 1; repeat < options.repeats; ++repeat)
-                {
-                    const auto copy = tracks[index]->insertMIDIClip (notes->getName(),
-                                                                    notes->getPosition().time + loopLength * static_cast<double> (repeat), nullptr);
+            if (auto* wave = dynamic_cast<te::WaveAudioClip*> (clip))
+                wave->setResamplingQuality (te::ResamplingQuality::sincBest);
 
-                    if (copy == nullptr)
-                        return juce::Result::fail ("Tracktion Engine could not create a clip.");
-
-                    copy->getSequence().copyFrom (notes->getSequence(), nullptr);
-                }
-
-                // Time for the last note to fade after it is released.
-                if (options.letTailsRingOut)
-                    length = juce::jmax (length, loopLength * static_cast<double> (options.repeats) + te::TimeDuration::fromSeconds (0.25));
-
-                continue;
-            }
-
-            auto* source = dynamic_cast<te::WaveAudioClip*> (clip);
-
-            if (source == nullptr)
-                continue;
-
-            source->setResamplingQuality (te::ResamplingQuality::sincBest);
-            const auto time = source->getPosition().time;
-
-            for (int repeat = 1; repeat < options.repeats; ++repeat)
-            {
-                const auto copy = tracks[index]->insertWaveClip (source->getName(), source->getOriginalFile(),
-                                                                { time + loopLength * static_cast<double> (repeat), {} }, false);
-
-                if (copy == nullptr)
-                    return juce::Result::fail ("Tracktion Engine could not create a clip.");
-
-                copy->setUsesProxy (false);
-                copy->setGainDB (source->getGainDB());
-                copy->setResamplingQuality (te::ResamplingQuality::sincBest);
-            }
-
-            // The same end for every file, so that stems line up with the master.
+            // The same end for every file, so that stems line up with the master. A MIDI
+            // clip gets time for its last note to fade after it is released.
             if (options.letTailsRingOut)
-                length = juce::jmax (length, te::toDuration (time.getEnd()) + loopLength * static_cast<double> (options.repeats - 1));
+                length = juce::jmax (length, clip->isMidi() ? end + te::TimeDuration::fromSeconds (0.25)
+                                                            : te::toDuration (clip->getPosition().getEnd()));
         }
     }
 
@@ -181,8 +153,8 @@ juce::Result BeatExporter::start (const BeatProject& project, const juce::File& 
 
     if (options.includeStems)
         for (int index = 0; index < BeatProject::numChannels; ++index)
-            if (isAudible (project, index))
-                jobs.push_back ({ getStemFile (project, index, masterFile), te::toBitSet ({ tracks[index] }) });
+            if (audible[static_cast<size_t> (index)])
+                jobs.push_back ({ getStemFile (index, masterFile), te::toBitSet ({ tracks[index] }) });
 
     startNextJob();
     return juce::Result::ok();

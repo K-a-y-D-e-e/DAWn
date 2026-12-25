@@ -1,10 +1,10 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "Melody.h"
+#include "BeatProject.h"
 #include "StudioLookAndFeel.h"
 
-/** Draws and edits the notes of a Melody.
+/** Draws and edits the melody of a pattern.
 
     Left button: click an empty place to add a note, drag a note to move it, drag its
     right end to change its length. Right button: delete. The bars at the bottom set
@@ -13,14 +13,11 @@
 class PianoRollComponent  : public juce::Component
 {
 public:
-    explicit PianoRollComponent (Melody&);
+    explicit PianoRollComponent (BeatPattern&);
     ~PianoRollComponent() override;
 
-    /** The length of one bar. Set it before use and when it changes. */
-    void setBarLength (int ticks);
-
-    /** Updates the display after the melody has been changed elsewhere. */
-    void refresh();
+    /** Edits another pattern from now on. It must outlive its use here. */
+    void setPattern (BeatPattern&);
 
     /** Moves the playback line, or hides it for -1. */
     void setPlayheadTick (int tick);
@@ -44,7 +41,8 @@ private:
     class Grid;
     class VelocityLane;
 
-    int getLoopTicks() const                      { return melody.bars * barTicks; }
+    int getLoopTicks() const                      { return pattern->getLengthTicks(); }
+    Melody& getMelody()                           { return pattern->melody; }
     float tickToX (int tick) const;
     int xToTick (float x) const;
     int getSnapTicks() const                      { return snap.getSelectedId(); }
@@ -53,9 +51,8 @@ private:
     void changed();
     void repaintNotes();
 
-    Melody& melody;
-    int barTicks = 3840;
-    int selected = -1;                // an index into melody.notes
+    BeatPattern* pattern;
+    int selected = -1;                // an index into the melody's notes
     int playheadTick = -1;
 
     juce::Label snapLabel, lengthLabel;

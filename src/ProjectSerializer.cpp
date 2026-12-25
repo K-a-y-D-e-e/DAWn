@@ -6,7 +6,7 @@
 namespace
 {
     constexpr auto schemaName = "ai-daw.project";
-    constexpr int schemaVersion = 1;
+    constexpr int schemaVersion = 2;    // version 1 had one pattern and no playlist
     constexpr int maxMelodyTicks = Melody::maxBars * DrumPattern::numSteps * 3840;    // with the longest step length
 
     juce::Result fail (const juce::String& message)    { return juce::Result::fail (message); }
@@ -80,9 +80,9 @@ namespace
         return juce::Result::ok();
     }
 
-    const char* getChannelId (const DrumPattern& pattern, int channel)
+    juce::String getChannelId (int channel)
     {
-        return channel == BeatProject::melodyChannel ? BeatProject::melodyChannelId : pattern.getLane (channel).id;
+        return channel == BeatProject::melodyChannel ? BeatProject::melodyChannelId : DrumPattern().getLane (channel).id;
     }
 
     bool readInt (const juce::var& value, int minimum, int maximum, int& result)
@@ -147,6 +147,67 @@ namespace
         return juce::Result::ok();
     }
 
+    juce::var patternToVar (const BeatPattern& pattern)
+    {
+        auto* object = new juce::DynamicObject();
+        object->setProperty ("name", pattern.name);
+        object->setProperty ("drums", PatternSerializer::toVar (pattern.drums));
+        object->setProperty ("melody", melodyToVar (pattern.melody));
+        return juce::var (object);
+    }
+
+    juce::Result readPatterns (const juce::var& source, std::vector<BeatPattern>& patterns)
+    {
+        const auto* list = source.getArray();
+
+        if (list == nullptr || list->isEmpty() || list->size() > BeatProject::maxPatterns)
+            return fail ("A project needs 1-" + juce::String (BeatProject::maxPatterns) + " patterns.");
+
+        patterns.clear();
+
+        for (const auto& item : *list)
+        {
+            BeatPattern pattern;
+
+            if (! item["name"].isString())
+                return fail ("A pattern has no name.");
+
+            pattern.name = item["name"].toString();
+
+            if (const auto result = PatternSerializer::fromVar (item["drums"], pattern.drums); result.failed())
+                return result;
+
+            if (const auto result = readMelody (item["melody"], pattern.melody); result.failed())
+                return result;
+
+            patterns.push_back (std::move (pattern));
+        }
+
+        return juce::Result::ok();
+    }
+
+    juce::Result readPlaylist (const juce::var& source, int numPatterns, std::vector<PlaylistClip>& playlist)
+    {
+        const auto* list = source.getArray();
+
+        if (list == nullptr)
+            return fail ("The project has no playlist.");
+
+        for (const auto& item : *list)
+        {
+            PlaylistClip clip;
+
+            if (! readInt (item["pattern"], 0, numPatterns - 1, clip.pattern)
+                 || ! readInt (item["track"], 0, PlaylistClip::numTracks - 1, clip.track)
+                 || ! readInt (item["start_bar"], 0, PlaylistClip::maxBars - 1, clip.startBar))
+                return fail ("The playlist has an invalid clip.");
+
+            playlist.push_back (clip);
+        }
+
+        return juce::Result::ok();
+    }
+
     juce::Result readChannel (const juce::var& source, const juce::File& projectFile, ChannelSettings& channel)
     {
         if (const auto result = readSample (source["sample"], projectFile, channel.sample); result.failed())
@@ -169,9 +230,9 @@ namespace
         if (source["schema"] != juce::var (schemaName))
             return fail ("Not an ai-daw.project file.");
 
-        double version = 0.0;
+        int version = 0;
 
-        if (! readNumber (source["version"], schemaVersion, schemaVersion, version))
+        if (! readInt (source["version"], 1, schemaVersion, version))
             return fail ("Unsupported project version.");
 
         BeatProject loaded;   // only copied to the destination if everything is valid
@@ -179,11 +240,24 @@ namespace
         if (! readNumber (source["tempo_bpm"], BeatProject::minTempoBpm, BeatProject::maxTempoBpm, loaded.tempoBpm))
             return fail ("tempo_bpm must be 20-300.");
 
-        if (const auto result = PatternSerializer::fromVar (source["pattern"], loaded.pattern); result.failed())
-            return result;
+        if (version == 1)
+        {
+            auto& pattern = loaded.patterns.front();
 
-        if (const auto result = readMelody (source["melody"], loaded.melody); result.failed())
-            return result;
+            if (const auto result = PatternSerializer::fromVar (source["pattern"], pattern.drums); result.failed())
+                return result;
+
+            if (const auto result = readMelody (source["melody"], pattern.melody); result.failed())
+                return result;
+        }
+        else
+        {
+            if (const auto result = readPatterns (source["patterns"], loaded.patterns); result.failed())
+                return result;
+
+            if (const auto result = readPlaylist (source["playlist"], static_cast<int> (loaded.patterns.size()), loaded.playlist); result.failed())
+                return result;
+        }
 
         const auto* channels = source["channels"].getArray();
 
@@ -196,7 +270,7 @@ namespace
         {
             const auto id = channel["id"].toString();
             const int index = id == BeatProject::melodyChannelId ? BeatProject::melodyChannel
-                                                                : PatternSerializer::findLane (loaded.pattern, id);
+                                                                : PatternSerializer::findLane ({}, id);
 
             if (index < 0)
                 return fail ("Unknown or missing channel id.");
@@ -226,7 +300,7 @@ namespace ProjectSerializer
             const auto& channel = project.channels[static_cast<size_t> (i)];
 
             auto* object = new juce::DynamicObject();
-            object->setProperty ("id", juce::String (getChannelId (project.pattern, i)));
+            object->setProperty ("id", getChannelId (i));
             object->setProperty ("sample", sampleToVar (channel.sample, projectFile));
             object->setProperty ("volume_db", channel.volumeDb);
             object->setProperty ("pan", channel.pan);
@@ -235,13 +309,27 @@ namespace ProjectSerializer
             channels.add (juce::var (object));
         }
 
+        juce::Array<juce::var> patterns, playlist;
+
+        for (const auto& pattern : project.patterns)
+            patterns.add (patternToVar (pattern));
+
+        for (const auto& clip : project.playlist)
+        {
+            auto* object = new juce::DynamicObject();
+            object->setProperty ("pattern", clip.pattern);
+            object->setProperty ("track", clip.track);
+            object->setProperty ("start_bar", clip.startBar);
+            playlist.add (juce::var (object));
+        }
+
         auto* root = new juce::DynamicObject();
         root->setProperty ("schema", juce::String (schemaName));
         root->setProperty ("version", schemaVersion);
         root->setProperty ("tempo_bpm", project.tempoBpm);
         root->setProperty ("channels", channels);
-        root->setProperty ("pattern", PatternSerializer::toVar (project.pattern));
-        root->setProperty ("melody", melodyToVar (project.melody));
+        root->setProperty ("patterns", patterns);
+        root->setProperty ("playlist", playlist);
         return juce::JSON::toString (juce::var (root));
     }
 
@@ -260,7 +348,7 @@ namespace ProjectSerializer
         return PatternSerializer::writeText (toJson (project, file), file);
     }
 
-    juce::Result loadFromFile (const juce::File& file, BeatProject& destination)
+    juce::Result loadFromFile (const juce::File& file, BeatProject& destination, int patternIndex)
     {
         juce::String text;
         juce::var parsed;
@@ -272,7 +360,7 @@ namespace ProjectSerializer
             return result;
 
         if (PatternSerializer::isPattern (parsed))
-            return PatternSerializer::fromVar (parsed, destination.pattern);
+            return PatternSerializer::fromVar (parsed, destination.patterns[static_cast<size_t> (patternIndex)].drums);
 
         return fromVar (parsed, file, destination);
     }

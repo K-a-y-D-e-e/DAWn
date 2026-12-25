@@ -12,8 +12,8 @@
 class ChannelRackComponent  : public juce::Component
 {
 public:
-    ChannelRackComponent (DrumPattern& patternToEdit, const Melody& melodyToShow)
-        : pattern (patternToEdit), melody (melodyToShow)
+    explicit ChannelRackComponent (BeatPattern& patternToEdit)
+        : pattern (&patternToEdit)
     {
         for (int channel = 0; channel < BeatProject::numChannels; ++channel)
             setUpStrip (channel);
@@ -21,6 +21,13 @@ public:
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
             setUpPads (lane);
 
+        refresh();
+    }
+
+    /** Edits another pattern from now on. It must outlive its use here. */
+    void setPattern (BeatPattern& patternToEdit)
+    {
+        pattern = &patternToEdit;
         refresh();
     }
 
@@ -82,7 +89,7 @@ public:
         {
             for (int step = 0; step < DrumPattern::numSteps; ++step)
             {
-                const auto& s = pattern.getStep (lane, step);
+                const auto& s = pattern->drums.getStep (lane, step);
                 auto& pad = padAt (lane, step);
                 pad.setToggleState (s.enabled, juce::dontSendNotification);
 
@@ -238,10 +245,10 @@ private:
                               .reduced (0, 5).toFloat();
         Studio::drawSurface (g, area, Studio::Colours::canvas);
 
-        const int loopTicks = melody.bars * pattern.getLengthTicks();
+        const int loopTicks = pattern->getLengthTicks();
         int lowest = 127, highest = 0;
 
-        for (const auto& note : melody.notes)
+        for (const auto& note : pattern->melody.notes)
         {
             if (note.startTick < loopTicks)
             {
@@ -256,7 +263,7 @@ private:
         const float noteHeight = inner.getHeight() / static_cast<float> (highest - lowest + spare + 1);
         g.setColour (Studio::Colours::lane (BeatProject::melodyChannel));
 
-        for (const auto& note : melody.notes)
+        for (const auto& note : pattern->melody.notes)
         {
             if (note.startTick < loopTicks)
             {
@@ -271,7 +278,7 @@ private:
     void setUpStrip (int lane)
     {
         auto& s = strips[static_cast<size_t> (lane)];
-        const juce::String laneName (BeatProject::getChannelName (pattern, lane));
+        const juce::String laneName (BeatProject::getChannelName (lane));
 
         s.name.setText (laneName, juce::dontSendNotification);
         s.name.setFont (Studio::Fonts::heading());
@@ -315,7 +322,7 @@ private:
 
     void setUpPads (int lane)
     {
-        const juce::String laneName (pattern.getLane (lane).name);
+        const auto laneName = BeatProject::getChannelName (lane);
 
         for (int step = 0; step < DrumPattern::numSteps; ++step)
         {
@@ -326,7 +333,7 @@ private:
             pad.setClickingTogglesState (true);
             pad.onClick = [this, lane, step]
             {
-                pattern.setEnabled (lane, step, padAt (lane, step).getToggleState());
+                pattern->drums.setEnabled (lane, step, padAt (lane, step).getToggleState());
                 refresh();
                 selectLane (lane);
                 if (onPatternChange) onPatternChange();
@@ -381,8 +388,7 @@ private:
         return pads[static_cast<size_t> (lane * DrumPattern::numSteps + step)];
     }
 
-    DrumPattern& pattern;
-    const Melody& melody;
+    BeatPattern* pattern;
     std::array<Strip, BeatProject::numChannels> strips;
     std::array<juce::TextButton, DrumPattern::numLanes * DrumPattern::numSteps> pads;
     std::array<int, DrumPattern::numLanes> playheadSteps { -1, -1, -1, -1 };

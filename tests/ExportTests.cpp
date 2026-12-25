@@ -19,9 +19,9 @@ public:
         // At 125 BPM a step is 0.12 s, so the pattern is 1.92 s: 92160 samples at 48 kHz.
         BeatProject project;
         project.tempoBpm = 125.0;
-        project.pattern.setStep (0, 0, { true, 127, 0 });
-        project.pattern.setStep (0, 4, { true, 64, 10 });     // 10 ticks are 5 ms
-        project.pattern.setStep (1, 15, { true, 127, 0 });
+        project.patterns[0].drums.setStep (0, 0, { true, 127, 0 });
+        project.patterns[0].drums.setStep (0, 4, { true, 64, 10 });     // 10 ticks are 5 ms
+        project.patterns[0].drums.setStep (1, 15, { true, 127, 0 });
         project.channels[0].sample = TestHelpers::writeSample (temp.folder.getChildFile ("kick.wav"), 0.5f, 0.01);
         project.channels[1].sample = TestHelpers::writeSample (temp.folder.getChildFile ("snare.wav"), 0.25f, 0.5);
 
@@ -29,7 +29,7 @@ public:
 
         beginTest ("The file is 24-bit stereo with every hit in place");
         {
-            const auto outcome = run (project, master, { 2, 48000.0, false, false });
+            const auto outcome = run (project, master, options (2, 48000.0, false, false));
             expect (outcome.files == juce::Array<juce::File> { master });
             expect (outcome.clipped.isEmpty());
 
@@ -53,7 +53,7 @@ public:
 
         beginTest ("Ringing out adds the tail of the last hit");
         {
-            run (project, master, { 1, 48000.0, true, false });
+            run (project, master, options (1, 48000.0, true, false));
             expectEquals (static_cast<int> (read (master).left.size()), 86400 + 24000);
         }
 
@@ -61,7 +61,7 @@ public:
         {
             for (const double rate : { 44100.0, 96000.0 })
             {
-                run (project, master, { 1, rate, false, false });
+                run (project, master, options (1, rate, false, false));
                 const auto audio = read (master);
                 expectEquals (audio.sampleRate, rate);
                 expectWithinAbsoluteError (static_cast<int> (audio.left.size()), juce::roundToInt (1.92 * rate), 1);
@@ -80,7 +80,7 @@ public:
             mixed.channels[0].pan = -0.5;
             mixed.channels[1].volumeDb = -6.0;
 
-            const auto outcome = run (mixed, master, { 1, 48000.0, true, true });
+            const auto outcome = run (mixed, master, options (1, 48000.0, true, true));
             expectEquals (outcome.files.size(), 3);
             expect (outcome.files.getLast().getFileName() == "beat - Snare.wav");
 
@@ -102,12 +102,12 @@ public:
         {
             auto muted = project;
             muted.channels[1].muted = true;
-            expectEquals (run (muted, master, { 1, 48000.0, false, true }).files.size(), 2);
+            expectEquals (run (muted, master, options (1, 48000.0, false, true)).files.size(), 2);
             expectEquals (static_cast<int> (TestHelpers::findHits (read (master).left).size()), 2);
 
             auto soloed = project;
             soloed.channels[1].soloed = true;
-            run (soloed, master, { 1, 48000.0, false, false });
+            run (soloed, master, options (1, 48000.0, false, false));
             expectEquals (static_cast<int> (TestHelpers::findHits (read (master).left).size()), 1);
         }
 
@@ -116,7 +116,7 @@ public:
             auto loud = project;
             loud.channels[0].sample = TestHelpers::writeSample (temp.folder.getChildFile ("loud.wav"), 0.99f, 0.01);
             loud.channels[0].volumeDb = 6.0;
-            expect (run (loud, master, { 1, 48000.0, false, false }).clipped.contains (master));
+            expect (run (loud, master, options (1, 48000.0, false, false)).clipped.contains (master));
         }
 
         beginTest ("Melody notes play in time, in tune and for their length");
@@ -124,8 +124,8 @@ public:
             // At 125 BPM a tick is 24 samples. The loop is two bars, and the drums repeat under it.
             auto song = project;
             song.channels[1].sample = juce::File();
-            song.melody.bars = 2;
-            song.melody.notes = { { 960, 960, PatternPlayback::sampleRootNote, 100 },
+            song.patterns[0].melody.bars = 2;
+            song.patterns[0].melody.notes = { { 960, 960, PatternPlayback::sampleRootNote, 100 },
                                   { 4800, 480, PatternPlayback::sampleRootNote + 12, 100 },
                                   { 7560, 480, PatternPlayback::sampleRootNote, 100 },     // cut at the end of the loop
                                   { 9000, 480, PatternPlayback::sampleRootNote, 100 } };   // beyond it
@@ -137,7 +137,7 @@ public:
                 song.channels[BeatProject::melodyChannel].sample
                     = useSample ? TestHelpers::writeSample (temp.folder.getChildFile ("808.wav"), 0.5f, 3.0, 48000.0, 65.406) : juce::File();
 
-                expectEquals (run (song, master, { 2, 48000.0, false, true }).files.size(), 3);
+                expectEquals (run (song, master, options (2, 48000.0, false, true)).files.size(), 3);
                 const auto bass = read (stem).left;
                 expectEquals (static_cast<int> (bass.size()), 4 * 92160);
 
@@ -163,6 +163,30 @@ public:
             }
         }
 
+        beginTest ("A song plays its patterns where the playlist has them");
+        {
+            auto song = project;
+            song.patterns.push_back ({ "Pattern 2", {}, {} });
+            song.patterns[1].drums.setStep (0, 8, { true, 127, 0 });
+            song.playlist = { { 1, 3, 0 }, { 0, 0, 2 }, { 1, 1, 2 } };    // bar 2 is empty and bar 3 has both
+
+            auto choice = options (4, 48000.0, false, true);
+            choice.wholeSong = true;
+            expectEquals (run (song, master, choice).files.size(), 3);
+
+            const auto kick = TestHelpers::findHits (read (temp.folder.getChildFile ("beat - Kick.wav")).left);
+            expectEquals (static_cast<int> (read (master).left.size()), 3 * 92160);
+            const std::vector<int> expected { 46080, 184320, 184320 + 23280, 184320 + 46080 };
+            expectEquals (static_cast<int> (kick.size()), static_cast<int> (expected.size()));
+
+            for (size_t i = 0; i < juce::jmin (kick.size(), expected.size()); ++i)
+                expectWithinAbsoluteError (kick[i], expected[i], 1);
+
+            song.playlist.clear();
+            BeatExporter exporter (host->engine);
+            expect (exporter.start (song, master, choice, [] (const auto&) {}).failed());
+        }
+
         beginTest ("Failures leave an existing file alone");
         {
             const auto before = read (master).left;
@@ -175,7 +199,7 @@ public:
             missing.channels[0].sample = temp.folder.getChildFile ("missing.wav");
             expect (start (missing).failed());
 
-            expect (exporter.start (project, master, { 32, 96000.0, true, true }, [this] (const auto&) { expect (false, "Cancelled exports do not finish"); }).wasOk());
+            expect (exporter.start (project, master, options (32, 96000.0, true, true), [this] (const auto&) { expect (false, "Cancelled exports do not finish"); }).wasOk());
             expect (exporter.isRunning());
             expect (start (project).failed());
             juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
@@ -189,6 +213,11 @@ public:
     }
 
 private:
+    static ExportOptions options (int repeats, double sampleRate, bool letTailsRingOut, bool includeStems)
+    {
+        return { false, 0, repeats, sampleRate, letTailsRingOut, includeStems };
+    }
+
     struct Audio
     {
         double sampleRate = 0.0;

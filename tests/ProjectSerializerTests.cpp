@@ -56,27 +56,41 @@ public:
         beginTest ("An older pattern file replaces only the pattern");
         {
             const auto file = temp.folder.getChildFile ("pattern.json");
-            expect (file.replaceWithText (PatternSerializer::toJson (original.pattern)));
+            expect (file.replaceWithText (PatternSerializer::toJson (original.patterns[0].drums)));
 
             BeatProject loaded;
             loaded.tempoBpm = 91.0;
             loaded.channels[2].sample = kick;
             expectOk (ProjectSerializer::loadFromFile (file, loaded));
 
-            expect (loaded.pattern.getStep (1, 4).enabled);
+            expect (loaded.patterns[0].drums.getStep (1, 4).enabled);
             expectEquals (loaded.tempoBpm, 91.0);
             expect (loaded.channels[2].sample == kick);
         }
 
-        beginTest ("A project from before the piano roll opens without a melody");
+        beginTest ("Projects from before the playlist and the piano roll open");
         {
             auto json = juce::JSON::parse (ProjectSerializer::toJson (original, projectFile));
-            json.getDynamicObject()->removeProperty ("melody");
+            const auto first = json["patterns"][0];
+            auto* root = json.getDynamicObject();
+            root->setProperty ("version", 1);
+            root->setProperty ("pattern", first["drums"]);
+            root->setProperty ("melody", first["melody"]);
+            root->removeProperty ("patterns");
+            root->removeProperty ("playlist");
+
+            BeatProject withMelody;
+            expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, withMelody));
+            expect (withMelody.patterns[0].melody == original.patterns[0].melody);
+            expect (withMelody.patterns[0].drums.getStep (1, 4).enabled);
+            expect (withMelody.patterns.size() == 1 && withMelody.playlist.empty());
+
+            root->removeProperty ("melody");
             json["channels"].getArray()->removeLast();
 
             BeatProject loaded;
             expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, loaded));
-            expect (loaded.melody == Melody());
+            expect (loaded.patterns[0].melody == Melody());
         }
 
         beginTest ("Invalid files are rejected and change nothing");
@@ -87,7 +101,12 @@ public:
             {
                 { "\"tempo_bpm\": 143.0", "\"tempo_bpm\": 1000" },
                 { "\"tempo_bpm\": 143.0", "\"tempo_bpm\": \"fast\"" },
-                { "\"version\": 1", "\"version\": 2" },
+                { "\"version\": 2", "\"version\": 3" },
+                { "\"pattern\": 1", "\"pattern\": 2" },
+                { "\"track\": 7", "\"track\": 8" },
+                { "\"start_bar\": 255", "\"start_bar\": 256" },
+                { "\"playlist\"", "\"plylist\"" },
+                { "\"name\": \"Hook\"", "\"name\": 5" },
                 { "ai-daw.project", "something-else" },
                 { "\"volume_db\": -7.5", "\"volume_db\": 40" },
                 { "\"pan\": -0.25", "\"pan\": -2" },
@@ -123,12 +142,15 @@ private:
     {
         BeatProject p;
         p.tempoBpm = 143.0;
-        p.pattern.setSwingPercent (58.0);
-        p.pattern.setStep (0, 0, { true, 120, 0 });
-        p.pattern.setStep (1, 4, { true, 90, -17 });
-        p.pattern.setStep (3, 15, { true, 1, 239 });
-        p.melody.bars = 4;
-        p.melody.notes = { { 0, 960, 36, 100 }, { 15359, 1, 127, 1 } };
+        p.patterns[0].drums.setSwingPercent (58.0);
+        p.patterns[0].drums.setStep (0, 0, { true, 120, 0 });
+        p.patterns[0].drums.setStep (1, 4, { true, 90, -17 });
+        p.patterns[0].drums.setStep (3, 15, { true, 1, 239 });
+        p.patterns[0].melody.bars = 4;
+        p.patterns[0].melody.notes = { { 0, 960, 36, 100 }, { 15359, 1, 127, 1 } };
+        p.patterns.push_back ({ "Hook", {}, { 2, { { 0, 240, 40, 90 } } } });
+        p.patterns[1].drums.setStep (2, 2, { true, 77, 0 });
+        p.playlist = { { 1, 7, 255 }, { 0, 0, 0 } };
         p.channels[BeatProject::melodyChannel] = { kick, -3.0, 0.5, false, false };
         p.channels[0] = { kick, -7.5, -0.25, true, false };
         p.channels[1] = { missing, 6.0, 1.0, false, true };
@@ -140,9 +162,15 @@ private:
     void expectSame (const BeatProject& a, const BeatProject& b)
     {
         expectEquals (a.tempoBpm, b.tempoBpm);
-        expectEquals (PatternSerializer::toJson (a.pattern), PatternSerializer::toJson (b.pattern));
+        expect (a.playlist == b.playlist);
+        expectEquals (static_cast<int> (a.patterns.size()), static_cast<int> (b.patterns.size()));
 
-        expect (a.melody == b.melody);
+        for (size_t i = 0; i < juce::jmin (a.patterns.size(), b.patterns.size()); ++i)
+        {
+            expectEquals (a.patterns[i].name, b.patterns[i].name);
+            expectEquals (PatternSerializer::toJson (a.patterns[i].drums), PatternSerializer::toJson (b.patterns[i].drums));
+            expect (a.patterns[i].melody == b.patterns[i].melody);
+        }
 
         for (size_t i = 0; i < a.channels.size(); ++i)
         {
