@@ -50,7 +50,7 @@ An export matches what is heard, including the master volume, which starts at -3
 Implemented from Milestone 4:
 
 - Co-Producer panel: describe a beat, listen to it with your own samples and mixer, then replace your patterns with it or add it after your song. Everything it makes can be edited
-- A built-in engine that is free and works offline, or Claude with your own Anthropic account
+- It is free and works offline. It follows genre rules, and is not a trained AI model yet
 
 The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
 

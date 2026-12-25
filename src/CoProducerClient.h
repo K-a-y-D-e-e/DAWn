@@ -19,7 +19,7 @@ public:
     {
         int port = defaultPort;
         juce::StringArray launchCommand = getDefaultLaunchCommand();    // empty if the service is not set up
-        int answerTimeoutMs = 400000;      // a language model may think for minutes, and try twice
+        int answerTimeoutMs = 60000;
     };
 
     CoProducerClient();
