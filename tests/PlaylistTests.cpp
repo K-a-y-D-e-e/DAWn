@@ -30,6 +30,11 @@ public:
             const std::vector<MelodyNote> expected { { 0, 3840, 36, 100 }, { 3840, 480, 36, 80 }, { 4800, 960, 43, 80 } };
             expect (song.notes == expected);
 
+            // Of two notes that start together, the longer one is kept, whichever clip comes first.
+            project.patterns[1].melody.notes = { { 0, 960, 36, 80 } };
+            project.playlist = { { 1, 0, 0 }, { 0, 1, 0 } };
+            expect (Sequence::fromSong (project).notes == std::vector<MelodyNote> { { 0, 7680, 36, 100 } });
+
             project.playlist.clear();
             expectEquals (Sequence::fromSong (project).lengthTicks, 0);
         }
