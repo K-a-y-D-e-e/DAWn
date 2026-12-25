@@ -22,6 +22,11 @@ namespace ProjectSerializer
     */
     juce::Result fromJson (const juce::String&, const juce::File& projectFile, BeatProject& destination);
 
+    /** Reads only the tempo, patterns and playlist, which other documents have too. The
+        destination changes only if all of them are valid.
+    */
+    juce::Result readArrangement (const juce::var&, BeatProject& destination);
+
     juce::Result saveToFile (const BeatProject&, const juce::File&);
 
     /** Also accepts a pattern file from before projects existed. That replaces only

@@ -161,11 +161,17 @@ juce::Font StudioLookAndFeel::getTextButtonFont (juce::TextButton&, int height)
 
 void StudioLookAndFeel::drawLabel (juce::Graphics& g, juce::Label& label)
 {
-    // Always one line, with an ellipsis when the text does not fit.
-    g.setFont (label.getFont());
+    const auto area = label.getBorderSize().subtractedFrom (label.getLocalBounds());
+    const auto font = label.getFont();
+    g.setFont (font);
     g.setColour (label.findColour (juce::Label::textColourId));
-    g.drawText (label.getText(), label.getBorderSize().subtractedFrom (label.getLocalBounds()),
-                label.getJustificationType(), true);
+
+    // One line, with an ellipsis when the text does not fit. Only text that starts at the top wraps.
+    if (label.getJustificationType().testFlags (juce::Justification::top))
+        g.drawFittedText (label.getText(), area, label.getJustificationType(),
+                          juce::jmax (1, static_cast<int> (static_cast<float> (area.getHeight()) / font.getHeight())), 1.0f);
+    else
+        g.drawText (label.getText(), area, label.getJustificationType(), true);
 }
 
 void StudioLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,

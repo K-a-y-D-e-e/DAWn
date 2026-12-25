@@ -39,6 +39,9 @@ target_sources(AIDrivenDAW PRIVATE
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
     src/BassPlugin.cpp
+    src/GeneratedBeat.cpp
+    src/CoProducerClient.cpp
+    src/CoProducerPanel.cpp
     src/Sequence.cpp
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp
@@ -78,6 +81,7 @@ juce_generate_juce_header(AIDrivenDAWTests)
 
 target_sources(AIDrivenDAWTests PRIVATE
     tests/TestMain.cpp
+    tests/CoProducerTests.cpp
     tests/ExportTests.cpp
     tests/MixerTests.cpp
     tests/PianoRollTests.cpp
@@ -89,6 +93,9 @@ target_sources(AIDrivenDAWTests PRIVATE
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
     src/BassPlugin.cpp
+    src/GeneratedBeat.cpp
+    src/CoProducerClient.cpp
+    src/CoProducerPanel.cpp
     src/Sequence.cpp
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp

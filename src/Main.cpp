@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
+#include "CoProducerPanel.h"
 #include "ExportOptionsComponent.h"
 #include "MixerComponent.h"
 #include "PianoRollComponent.h"
@@ -144,6 +145,11 @@ namespace
             playlist.onOpenPattern = [this] (int index) { showPattern (index); showView (View::pianoRoll); };
             playlist.onStartBarChange = [this] { setSongMode (true); if (isPlaying()) play(); };
 
+            coProducer.onPreview = [this] (const GeneratedBeat& beat) { startPreview (beat); };
+            coProducer.onStopPreview = [this] { engineHost.stopTransport(); endPreview(); };
+            coProducer.onReplace = [this] (const GeneratedBeat& beat) { replaceBeatClicked (beat); };
+            coProducer.onAdd = [this] (const GeneratedBeat& beat) { addGeneratedBeat (beat); };
+
             playButton.onClick = [this] { play(); };
             stopButton.onClick = [this] { engineHost.stopTransport(); };
 
@@ -185,6 +191,7 @@ namespace
             setUpChoice (pianoRollButton, 2, "Edit the steps and notes of the selected pattern", [this] { showView (View::pianoRoll); });
             setUpChoice (playlistButton, 2, "Arrange patterns into a song", [this] { showView (View::playlist); });
             setUpChoice (mixerButton, 2, "Volumes, panning and levels", [this] { showView (View::mixer); });
+            setUpChoice (coProducerButton, 2, "Describe a beat, and get patterns that you can edit", [this] { showView (View::coProducer); });
 
             patternSelector.setEditableText (true);
             patternSelector.setTitle ("Pattern");
@@ -203,7 +210,7 @@ namespace
 
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
-                     &patternModeButton, &songModeButton, &pianoRollButton, &playlistButton, &mixerButton,
+                     &patternModeButton, &songModeButton, &pianoRollButton, &playlistButton, &mixerButton, &coProducerButton,
                      &engineBadge, &channelRack, &splitter, &stepEditor, &pianoRoll, &statusLabel,
                      &patternSelector, &addPatternButton, &copyPatternButton, &deletePatternButton,
                      &exportButton, &saveButton, &loadButton })   // last: they sit on the rack header
@@ -211,6 +218,7 @@ namespace
 
             addChildComponent (playlist);
             addChildComponent (mixer);
+            addChildComponent (coProducer);
             showView (View::pianoRoll);
             showPattern (0);
 
@@ -218,7 +226,7 @@ namespace
 
             showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
 
-            // Workspace: Channel Rack, splitter, then the step editor and piano roll, the playlist or the mixer.
+            // Workspace: Channel Rack, splitter, then the step editor and piano roll, the playlist, the mixer or the co-producer.
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
@@ -304,6 +312,8 @@ namespace
             playlistButton.setBounds (centred (80));
             header.removeFromLeft (2);
             mixerButton.setBounds (centred (80));
+            header.removeFromLeft (2);
+            coProducerButton.setBounds (centred (96));
 
             // Only the light of the badge fits in a narrow window.
             const int badgeWidth = getWidth() >= 1100 ? 132 : 28;
@@ -318,6 +328,7 @@ namespace
             area.setTop (splitter.getBottom());
             playlist.setBounds (area);
             mixer.setBounds (area);
+            coProducer.setBounds (area);
 
             if (pluginPanel != nullptr)
                 pluginPanel->setBounds (mixer.getSpareBounds().withWidth (juce::jmin (360, mixer.getSpareBounds().getWidth())));
@@ -354,12 +365,19 @@ namespace
             if (edit == nullptr || playback == nullptr)
                 return;
 
+            // Any edit means that the user is back at their own beat.
+            if (preview && (playbackIsStale || ! isPlaying()))
+            {
+                engineHost.stopTransport();
+                endPreview();
+            }
+
             if (playbackIsStale)
                 updatePlayback();
 
             playButton.setToggleState (isPlaying(), juce::dontSendNotification);
 
-            const int tick = isPlaying() ? playback->getPlayingTick (sequenceLength) : -1;
+            const int tick = isPlaying() && ! preview ? playback->getPlayingTick (sequenceLength) : -1;
             const int patternTick = songMode ? getTickInPattern (tick) : tick;
             const auto& pattern = getPattern();
 
@@ -376,7 +394,7 @@ namespace
         }
 
         //==============================================================================
-        enum class View { pianoRoll, playlist, mixer };
+        enum class View { pianoRoll, playlist, mixer, coProducer };
 
         BeatPattern& getPattern()                 { return project.patterns[static_cast<size_t> (currentPattern)]; }
 
@@ -404,6 +422,7 @@ namespace
 
         void play()
         {
+            endPreview();
             updatePlayback();
             const int start = playlist.getStartBar() * PlaylistClip::ticksPerBar;
             engineHost.startTransport (songMode && start < sequenceLength ? start : 0);
@@ -424,13 +443,101 @@ namespace
                 play();   // the old position means nothing on the new timeline
         }
 
+        /** Plays a generated beat with the project's sounds, without changing the project. */
+        void startPreview (const GeneratedBeat& beat)
+        {
+            if (playback == nullptr)
+                return;
+
+            preview = beat;
+            engineHost.setTempoBpm (beat.tempoBpm);
+            updatePlayback();
+            engineHost.startTransport (0);
+            coProducer.setPreviewing (true);
+        }
+
+        /** Goes back to the project. The caller stops the transport if it should. */
+        void endPreview()
+        {
+            if (! preview)
+                return;
+
+            preview.reset();
+            engineHost.setTempoBpm (tempo.getValue());
+            coProducer.setPreviewing (false);
+            playbackIsStale = true;
+        }
+
+        void replaceBeatClicked (const GeneratedBeat& beat)
+        {
+            const bool isEmpty = std::all_of (project.patterns.begin(), project.patterns.end(), [] (const auto& p) { return p.isEmpty(); });
+
+            if (isEmpty)
+            {
+                replaceWithGeneratedBeat (beat);
+                return;
+            }
+
+            question = juce::AlertWindow::showScopedAsync (
+                juce::MessageBoxOptions()
+                    .withIconType (juce::MessageBoxIconType::WarningIcon)
+                    .withTitle ("Replace your beat?")
+                    .withMessage ("This replaces all patterns, the playlist and the tempo. Your samples, plugins and mixer settings stay. It cannot be undone.")
+                    .withButton ("Replace", 1)
+                    .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
+                    .withAssociatedComponent (this),
+                [this, beat] (int button) { if (button == 1) replaceWithGeneratedBeat (beat); });
+        }
+
+        void replaceWithGeneratedBeat (const GeneratedBeat& beat)
+        {
+            auto changed = getProject();
+            beat.replaceIn (changed);
+            useGeneratedBeat (changed, 0);
+            showStatus ("Your project now has " + beat.name + ". Every step and note can be edited.", false);
+        }
+
+        void addGeneratedBeat (const GeneratedBeat& beat)
+        {
+            auto changed = getProject();
+            const int firstNewPattern = static_cast<int> (changed.patterns.size());
+
+            if (const auto result = beat.addTo (changed); result.failed())
+            {
+                showStatus (result.getErrorMessage(), true);
+                return;
+            }
+
+            useGeneratedBeat (changed, firstNewPattern);
+            showStatus ("Added the patterns of " + beat.name + ", and placed them after your song. Your tempo stays at "
+                          + tempo.getTextFromValue (tempo.getValue()) + " BPM.", false);
+        }
+
+        /** Only the patterns, playlist and tempo have changed, so the plugins are left alone. */
+        void useGeneratedBeat (BeatProject& changed, int patternToShow)
+        {
+            if (isPlaying())
+                engineHost.stopTransport();
+
+            endPreview();
+            project.patterns = std::move (changed.patterns);
+            project.playlist = std::move (changed.playlist);
+            tempo.setValue (changed.tempoBpm, juce::sendNotificationSync);
+            showPattern (patternToShow);
+            setSongMode (! project.playlist.empty());
+            showView (View::playlist);
+        }
+
         void showView (View view)
         {
-            (view == View::pianoRoll ? pianoRollButton : view == View::playlist ? playlistButton : mixerButton).setToggleState (true, juce::dontSendNotification);
+            auto& button = view == View::pianoRoll ? pianoRollButton : view == View::playlist ? playlistButton
+                         : view == View::mixer ? mixerButton : coProducerButton;
+            button.setToggleState (true, juce::dontSendNotification);
             stepEditor.setVisible (view == View::pianoRoll);
             pianoRoll.setVisible (view == View::pianoRoll);
             playlist.setVisible (view == View::playlist);
             mixer.setVisible (view == View::mixer);
+            coProducer.setVisible (view == View::coProducer);
         }
 
         /** Selects the pattern to edit. Call it after every change to the list of patterns,
@@ -570,6 +677,19 @@ namespace
                          "*.wav");
         }
 
+        /** What Play plays, or the preview while there is one. */
+        Sequence getSequence()
+        {
+            if (preview)
+            {
+                BeatProject previewed;
+                preview->replaceIn (previewed);
+                return previewed.playlist.empty() ? Sequence::fromPattern (previewed.patterns.front()) : Sequence::fromSong (previewed);
+            }
+
+            return songMode ? Sequence::fromSong (project) : Sequence::fromPattern (getPattern());
+        }
+
         /** Makes playback match the pattern, samples and tempo now. */
         void updatePlayback()
         {
@@ -578,7 +698,7 @@ namespace
             if (playback == nullptr)
                 return;
 
-            const auto sequence = songMode ? Sequence::fromSong (project) : Sequence::fromPattern (getPattern());
+            const auto sequence = getSequence();
             sequenceLength = sequence.lengthTicks;
             const auto result = playback->update (sequence);
 
@@ -845,7 +965,7 @@ namespace
         juce::TextButton exportButton { exportText };
         juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
         juce::TextButton patternModeButton { "Pattern" }, songModeButton { "Song" };
-        juce::TextButton pianoRollButton { "Piano Roll" }, playlistButton { "Playlist" }, mixerButton { "Mixer" };
+        juce::TextButton pianoRollButton { "Piano Roll" }, playlistButton { "Playlist" }, mixerButton { "Mixer" }, coProducerButton { "Co-Producer" };
         juce::ComboBox patternSelector;
         juce::TextButton addPatternButton { "+" }, copyPatternButton { "Copy" }, deletePatternButton { "Delete" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
@@ -864,6 +984,8 @@ namespace
         PlaylistComponent playlist;
         MixerComponent mixer;
         std::unique_ptr<PluginPanel> pluginPanel;
+        CoProducerPanel coProducer;
+        std::optional<GeneratedBeat> preview;       // plays instead of the project
 
         BeatExporter exporter;
         ExportOptions exportOptions;

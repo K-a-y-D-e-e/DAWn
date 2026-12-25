@@ -399,10 +399,7 @@ namespace
         }
         else
         {
-            if (const auto result = readPatterns (source["patterns"], loaded.patterns); result.failed())
-                return result;
-
-            if (const auto result = readPlaylist (source["playlist"], static_cast<int> (loaded.patterns.size()), loaded.playlist); result.failed())
+            if (const auto result = ProjectSerializer::readArrangement (source, loaded); result.failed())
                 return result;
         }
 
@@ -448,6 +445,27 @@ namespace
 
 namespace ProjectSerializer
 {
+    juce::Result readArrangement (const juce::var& source, BeatProject& destination)
+    {
+        double tempo = 0.0;
+        std::vector<BeatPattern> patterns;
+        std::vector<PlaylistClip> playlist;
+
+        if (! readNumber (source["tempo_bpm"], BeatProject::minTempoBpm, BeatProject::maxTempoBpm, tempo))
+            return fail ("tempo_bpm must be 20-300.");
+
+        if (const auto result = readPatterns (source["patterns"], patterns); result.failed())
+            return result;
+
+        if (const auto result = readPlaylist (source["playlist"], static_cast<int> (patterns.size()), playlist); result.failed())
+            return result;
+
+        destination.tempoBpm = tempo;
+        destination.patterns = std::move (patterns);
+        destination.playlist = std::move (playlist);
+        return juce::Result::ok();
+    }
+
     juce::String toJson (const BeatProject& project, const juce::File& projectFile)
     {
         juce::Array<juce::var> channels;

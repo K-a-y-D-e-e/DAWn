@@ -50,6 +50,7 @@ private:
     void paintTimeLines (juce::Graphics&, juce::Rectangle<int>) const;
     void select (int noteIndex);
     void updateGlideBox();
+    void scrollToNotes();    // if some are out of view
     void changed();
     void repaintNotes();
 

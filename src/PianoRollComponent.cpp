@@ -496,7 +496,24 @@ void PianoRollComponent::setPattern (BeatPattern& patternToEdit)
     if (length.getSelectedId() != bars)
         length.setText (juce::String (bars) + " bars", juce::dontSendNotification);
 
+    scrollToNotes();
     repaintNotes();
+}
+
+void PianoRollComponent::scrollToNotes()
+{
+    const auto& notes = getMelody().notes;
+
+    if (notes.empty())
+        return;
+
+    const auto [lowest, highest] = std::minmax_element (notes.begin(), notes.end(), [] (const auto& a, const auto& b) { return a.note < b.note; });
+    const int top = Grid::noteToY (highest->note), bottom = Grid::noteToY (lowest->note) + rowHeight;
+    const auto view = viewport.getViewArea();
+
+    // If they do not all fit, the lowest are shown.
+    if (top < view.getY() || bottom > view.getBottom())
+        viewport.setViewPosition (0, juce::jmax ((top + bottom - view.getHeight()) / 2, bottom - view.getHeight()));
 }
 
 void PianoRollComponent::setPlayheadTick (int tick)
@@ -602,5 +619,8 @@ void PianoRollComponent::resized()
 
     // Start around the bass notes.
     if (isFirstLayout)
+    {
         viewport.setViewPosition (0, Grid::noteToY (40) - area.getHeight() / 2);
+        scrollToNotes();
+    }
 }
