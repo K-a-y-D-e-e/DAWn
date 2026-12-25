@@ -76,6 +76,7 @@ namespace Studio
     namespace Properties
     {
         const juce::Identifier stepBeat  { "studioStepBeat" };    // beat 0-3: the button is a step pad
+        const juce::Identifier velocity  { "studioVelocity" };    // 1-127: dims a lit pad for softer steps
         const juce::Identifier playhead  { "studioPlayhead" };    // true while playback is on this pad
         const juce::Identifier onColour  { "studioOnColour" };    // ARGB of a toggle's active state
     }
@@ -107,6 +108,10 @@ public:
 
     void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height, float position,
                            float startAngle, float endAngle, juce::Slider&) override;
+
+    /** Bar sliders are drawn from the bottom or left, or from the middle if the range is symmetrical. */
+    void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height, float position,
+                           float minPosition, float maxPosition, juce::Slider::SliderStyle, juce::Slider&) override;
 
     void drawStretchableLayoutResizerBar (juce::Graphics&, int width, int height, bool isVerticalBar,
                                           bool isOver, bool isDragging) override;

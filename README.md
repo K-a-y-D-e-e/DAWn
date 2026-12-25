@@ -6,7 +6,7 @@ The project is designed around editable musical data—MIDI, drum patterns, groo
 
 ## Current Status
 
-Milestone 1 and Milestone 2 are complete and merged into `main`.
+Milestone 1 and Milestone 2 are complete and merged into `main`. Milestone 3 has started.
 
 Implemented in Milestone 1:
 
@@ -25,20 +25,24 @@ Implemented in Milestone 2:
 - Step enable/disable
 - Per-step velocity
 - Swing and micro-timing
-- JSON pattern save/load
+- Step editor for the velocity and timing of each step, and swing
+- JSON save/load of the whole beat: pattern, tempo, sample references and mixer settings
 - WAV sample loading
 - Tracktion Engine clip generation
 - Play/Stop transport
 - Looping playback
 - Duplicate clip prevention
-- Tempo-aware pattern reapplication
+- Edits, samples and tempo changes heard at once, including during playback
 
-Velocity, swing and micro-timing are applied during playback and stored in pattern files. The UI has no controls to edit them yet.
+Implemented from Milestone 3:
 
-### M2 Known Limitations
+- 24-bit stereo WAV export at 44.1, 48 or 96 kHz, with optional stems for each channel
 
-- Samples are not yet persisted in the JSON pattern file.
-- Pattern edits require applying the pattern to the Edit.
+An export matches what is heard, including the 3 dB that Tracktion's default master volume takes off. The status bar says if a file clips. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
+
+### Known Limitations
+
+- Saved beats refer to sample files on disk and do not contain them.
 - Negative offsets before time zero are clamped.
 - Sample tails are not yet choked.
 - No dedicated headroom or master limiter control exists yet.
@@ -58,15 +62,12 @@ The next development phase is a professional DAW UI foundation, including reusab
 
 In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`), a transport header with a draggable BPM display, per-channel mute, solo, volume and pan, a playhead step highlight, and a resizable Channel Rack over a placeholder dock.
 
-Mixer settings are not yet saved with the pattern.
-
 ## Planned Features
 
 - Piano Roll
 - Playlist arrangement
 - Mixer and routing
 - VST3 instrument and effect hosting
-- 24-bit WAV and stem export
 - Local Python AI Beat Co-Producer
 - Text-to-Beat generation
 - Reference-track groove, chord, BPM, and key extraction
@@ -168,6 +169,15 @@ If CMake requires an explicit Visual Studio generator, use the generator install
 ```powershell
 cmake -S . -B build -G "<installed Visual Studio generator>" -A x64
 cmake --build build --config Release --target AIDrivenDAW --parallel
+```
+
+## Tests
+
+The tests cover project files, playback and WAV export, and open no audio device:
+
+```powershell
+cmake --build build --config Release --target AIDrivenDAWTests --parallel
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Milestone Roadmap

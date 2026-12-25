@@ -1,7 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "DrumPattern.h"
+#include "BeatProject.h"
 #include "TransportControls.h"
 
 /** Channel strips and step pads for a DrumPattern.
@@ -12,12 +12,12 @@
 class ChannelRackComponent  : public juce::Component
 {
 public:
-    static constexpr double minVolumeDb = -60.0, maxVolumeDb = 6.0;
-
     explicit ChannelRackComponent (DrumPattern& patternToEdit)  : pattern (patternToEdit)
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
             setUpLane (lane);
+
+        refresh();
     }
 
     /** Height of the panel with rows of the given height. */
@@ -29,26 +29,85 @@ public:
     }
 
     std::function<void (int lane)> onLoadSample;
+    std::function<void (int lane)> onLaneSelected;
+    std::function<void()> onPatternChange;
     std::function<void (int lane, double volumeDb)> onVolumeChange;
     std::function<void (int lane, double pan)> onPanChange;
     std::function<void (int lane, bool muted)> onMuteChange;
     std::function<void (int lane, bool soloed)> onSoloChange;
 
-    void setSample (int lane, const juce::File& file)
+    /** Shows a lane's sample, or "No sample" for an empty File. */
+    void setSample (int lane, const juce::File& file, bool isMissing = false)
     {
+        strip (lane).sample = file;
+        const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
-        label.setText (file.getFileName(), juce::dontSendNotification);
+        label.setText (isEmpty ? "No sample" : (isMissing ? "Missing: " : "") + file.getFileName(),
+                       juce::dontSendNotification);
         label.setTooltip (file.getFullPathName());
-        label.setColour (juce::Label::textColourId, Studio::Colours::text);
+        label.setColour (juce::Label::textColourId, isEmpty ? Studio::Colours::textMuted
+                                                            : (isMissing ? Studio::Colours::error : Studio::Colours::text));
+    }
+
+    /** Sets a lane's mixer controls and reports them through the callbacks. The sample is separate. */
+    void setMixer (int lane, const ChannelSettings& settings)
+    {
+        auto& s = strip (lane);
+        s.volume.setValue (settings.volumeDb, juce::sendNotificationSync);
+        s.pan.setValue (settings.pan, juce::sendNotificationSync);
+
+        s.mute.setToggleState (settings.muted, juce::dontSendNotification);
+        s.solo.setToggleState (settings.soloed, juce::dontSendNotification);
+        if (onMuteChange) onMuteChange (lane, settings.muted);
+        if (onSoloChange) onSoloChange (lane, settings.soloed);
+    }
+
+    /** A lane's sample and mixer controls. */
+    ChannelSettings getSettings (int lane) const
+    {
+        const auto& s = strips[static_cast<size_t> (lane)];
+        return { s.sample, s.volume.getValue(), s.pan.getValue(), s.mute.getToggleState(), s.solo.getToggleState() };
     }
 
     /** Updates the pads after the pattern has been changed elsewhere. */
     void refresh()
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+        {
             for (int step = 0; step < DrumPattern::numSteps; ++step)
-                padAt (lane, step).setToggleState (pattern.getStep (lane, step).enabled,
-                                                   juce::dontSendNotification);
+            {
+                const auto& s = pattern.getStep (lane, step);
+                auto& pad = padAt (lane, step);
+                pad.setToggleState (s.enabled, juce::dontSendNotification);
+
+                if (pad.getProperties().set (Studio::Properties::velocity, s.velocity))
+                    pad.repaint();
+            }
+        }
+    }
+
+    /** Marks the lane shown in the step editor. */
+    void selectLane (int lane)
+    {
+        for (int i = 0; i < DrumPattern::numLanes; ++i)
+            strip (i).name.setColour (juce::Label::textColourId, i == lane ? Studio::Colours::accent
+                                                                           : Studio::Colours::text);
+
+        if (onLaneSelected) onLaneSelected (lane);
+    }
+
+    /** The horizontal extent of a step's pads. */
+    juce::Range<int> getStepColumn (int step) const
+    {
+        const auto bounds = pads[static_cast<size_t> (step)].getBounds();
+        return { bounds.getX(), bounds.getRight() };
+    }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            if (rowBounds (lane).contains (event.getPosition()))
+                selectLane (lane);
     }
 
     /** Highlights the step playing in one lane, or none for -1. Repaints only on change. */
@@ -153,6 +212,7 @@ public:
 private:
     struct Strip
     {
+        juce::File sample;
         juce::Label name, sampleLabel;
         juce::TextButton mute { "M" }, solo { "S" };
         std::unique_ptr<IconButton> load;
@@ -166,6 +226,7 @@ private:
 
         s.name.setText (laneName, juce::dontSendNotification);
         s.name.setFont (Studio::Fonts::heading());
+        s.name.setInterceptsMouseClicks (false, false);   // a click selects the lane
         addAndMakeVisible (s.name);
 
         setUpToggle (s.mute, "Mute " + laneName, Studio::Colours::mute);
@@ -177,12 +238,11 @@ private:
         s.load->onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
         addAndMakeVisible (*s.load);
 
-        s.sampleLabel.setText ("No sample", juce::dontSendNotification);
         s.sampleLabel.setFont (Studio::Fonts::small());
-        s.sampleLabel.setColour (juce::Label::textColourId, Studio::Colours::textMuted);
+        setSample (lane, {});
         addAndMakeVisible (s.sampleLabel);
 
-        setUpKnob (s.volume, "Volume " + laneName, minVolumeDb, maxVolumeDb, 0.1,
+        setUpKnob (s.volume, "Volume " + laneName, ChannelSettings::minVolumeDb, ChannelSettings::maxVolumeDb, 0.1,
                    [] (double db) { return juce::String (db, 1) + " dB"; });
         s.volume.setSkewFactorFromMidPoint (-12.0);
         s.volume.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).volume);
@@ -205,10 +265,12 @@ private:
             pad.setTitle (laneName + " step " + juce::String (step + 1));
             pad.getProperties().set (Studio::Properties::stepBeat, step / 4);
             pad.setClickingTogglesState (true);
-            pad.setToggleState (pattern.getStep (lane, step).enabled, juce::dontSendNotification);
             pad.onClick = [this, lane, step]
             {
                 pattern.setEnabled (lane, step, padAt (lane, step).getToggleState());
+                refresh();
+                selectLane (lane);
+                if (onPatternChange) onPatternChange();
             };
 
             addAndMakeVisible (pad);

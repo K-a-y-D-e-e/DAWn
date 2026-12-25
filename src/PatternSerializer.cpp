@@ -33,15 +33,6 @@ namespace
         return array != nullptr && array->size() == DrumPattern::numSteps ? array : nullptr;
     }
 
-    int findLane (const DrumPattern& pattern, const juce::String& id)
-    {
-        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-            if (id == pattern.getLane (lane).id)
-                return lane;
-
-        return -1;
-    }
-
     juce::Result readLane (const juce::var& source, int lane, DrumPattern& pattern)
     {
         const juce::String prefix = "Lane '" + juce::String (pattern.getLane (lane).id) + "': ";
@@ -160,7 +151,7 @@ namespace PatternSerializer
         if (source.getDynamicObject() == nullptr)
             return fail ("The document is not a JSON object.");
 
-        if (! source["schema"].isString() || source["schema"].toString() != schemaName)
+        if (! isPattern (source))
             return fail ("Not an ai-daw.step-pattern file.");
 
         int version = 0, steps = 0, stepLength = 0;
@@ -218,33 +209,56 @@ namespace PatternSerializer
         return juce::JSON::toString (toVar (pattern));
     }
 
-    juce::Result fromJson (const juce::String& text, DrumPattern& destination)
+    bool isPattern (const juce::var& source)
     {
-        juce::var parsed;
-
-        if (! isSingleObject (text) || juce::JSON::parse (text, parsed).failed())
-            return fail ("The file is not valid JSON.");
-
-        return fromVar (parsed, destination);
+        return source["schema"].isString() && source["schema"].toString() == schemaName;
     }
 
-    juce::Result saveToFile (const DrumPattern& pattern, const juce::File& file)
+    int findLane (const DrumPattern& pattern, const juce::String& id)
     {
-        // replaceWithText writes a temporary file first, so a failed save keeps the old one.
-        if (! file.replaceWithText (toJson (pattern), false, false, "\n"))
-            return fail ("Could not write the file.");
+        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            if (id == pattern.getLane (lane).id)
+                return lane;
+
+        return -1;
+    }
+
+    juce::Result parseObject (const juce::String& text, juce::var& result)
+    {
+        if (! isSingleObject (text) || juce::JSON::parse (text, result).failed())
+            return fail ("The file is not valid JSON.");
 
         return juce::Result::ok();
     }
 
-    juce::Result loadFromFile (const juce::File& file, DrumPattern& destination)
+    juce::Result readText (const juce::File& file, juce::String& result)
     {
         if (! file.existsAsFile())
             return fail ("The file does not exist.");
 
         if (file.getSize() > maxFileBytes)
-            return fail ("The file is too large to be a pattern.");
+            return fail ("The file is too large.");
 
-        return fromJson (file.loadFileAsString(), destination);
+        result = file.loadFileAsString();
+        return juce::Result::ok();
+    }
+
+    juce::Result writeText (const juce::String& text, const juce::File& file)
+    {
+        // replaceWithText writes a temporary file first, so a failed save keeps the old one.
+        if (! file.replaceWithText (text, false, false, "\n"))
+            return fail ("Could not write the file.");
+
+        return juce::Result::ok();
+    }
+
+    juce::Result fromJson (const juce::String& text, DrumPattern& destination)
+    {
+        juce::var parsed;
+
+        if (const auto result = parseObject (text, parsed); result.failed())
+            return result;
+
+        return fromVar (parsed, destination);
     }
 }

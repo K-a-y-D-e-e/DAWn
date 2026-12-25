@@ -1,9 +1,11 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
 #include "DockPlaceholder.h"
+#include "ExportOptionsComponent.h"
+#include "StepEditorComponent.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
-#include "PatternSerializer.h"
+#include "ProjectSerializer.h"
 #include "PatternPlayback.h"
 
 namespace te = tracktion;
@@ -36,6 +38,8 @@ namespace
             stopTransport();
             edit.reset();
         }
+
+        te::Engine& getEngine()                         { return engine; }
 
         /** Null if the Edit could not be created. */
         te::Edit* getEdit() const                       { return edit.get(); }
@@ -86,7 +90,8 @@ namespace
     {
     public:
         MainComponent (EngineHost& host, DrumPattern& patternToEdit)
-            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit)
+            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit), stepEditor (patternToEdit),
+              exporter (host.getEngine())
         {
             if (auto* edit = host.getEdit())
                 playback = std::make_unique<PatternPlayback> (*edit);
@@ -97,8 +102,14 @@ namespace
             channelRack.onMuteChange = [this] (int lane, bool on) { if (playback) playback->setLaneMuted (lane, on); };
             channelRack.onSoloChange = [this] (int lane, bool on) { if (playback) playback->setLaneSoloed (lane, on); };
 
-            applyButton.onClick = [this] { applyPattern(); };
-            playButton.onClick = [this] { engineHost.startTransport(); };
+            channelRack.onLaneSelected = [this] (int lane) { stepEditor.setLane (lane); };
+            channelRack.selectLane (0);
+
+            stepEditor.getStepColumn = [this] (int step) { return channelRack.getStepColumn (step); };
+            stepEditor.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
+            channelRack.onPatternChange = [this] { playbackIsStale = true; };
+
+            playButton.onClick = [this] { updatePlayback(); engineHost.startTransport(); };
             stopButton.onClick = [this] { engineHost.stopTransport(); };
 
             titleLabel.setText ("AI DRIVEN DAW", juce::dontSendNotification);
@@ -107,15 +118,14 @@ namespace
             projectLabel.setFont (Studio::Fonts::small());
             projectLabel.setColour (juce::Label::textColourId, Studio::Colours::textMuted);
 
-            tempo.setRange (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, 1.0);
+            static_assert (juce::exactlyEqual (BeatProject::minTempoBpm, te::TempoSetting::minBPM)
+                             && juce::exactlyEqual (BeatProject::maxTempoBpm, te::TempoSetting::maxBPM));
+            tempo.setRange (BeatProject::minTempoBpm, BeatProject::maxTempoBpm, 1.0);
             tempo.setValue (host.getTempoBpm(), juce::dontSendNotification);
             tempo.onValueChange = [this]
             {
                 engineHost.setTempoBpm (tempo.getValue());
-
-                // Clips are placed in seconds, so they have to follow the new tempo.
-                // The timer does it, which limits the rate while dragging.
-                tempoChanged = hasApplied;
+                playbackIsStale = true;   // clips are placed in seconds
             };
 
             nudgeDown.setTitle ("Decrease tempo");
@@ -130,26 +140,27 @@ namespace
 
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
-                     &engineBadge, &channelRack, &splitter, &dock, &statusLabel,
-                     &applyButton, &saveButton, &loadButton })   // last: they sit on the rack header
+                     &engineBadge, &channelRack, &splitter, &stepEditor, &dock, &statusLabel,
+                     &exportButton, &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
 
-            splitter.setTitle ("Resize Channel Rack and dock");
+            splitter.setTitle ("Resize Channel Rack");
 
             showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
 
-            // Workspace: Channel Rack, splitter, dock.
+            // Workspace: Channel Rack, splitter, then the step editor and dock together.
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (52));
             workspace.setItemLayout (1, M::splitterHeight, M::splitterHeight, M::splitterHeight);
-            workspace.setItemLayout (2, 110, -1.0, -1.0);
+            workspace.setItemLayout (2, StepEditorComponent::preferredHeight + 80, -1.0, -1.0);
 
-            saveButton.onClick = [this] { choosePatternFileToSave(); };
-            loadButton.onClick = [this] { choosePatternFileToLoad(); };
+            saveButton.onClick = [this] { chooseProjectFileToSave(); };
+            loadButton.onClick = [this] { chooseProjectFileToOpen(); };
+            exportButton.onClick = [this] { exportButtonClicked(); };
 
-            setSize (1200, 660);
+            setSize (1200, 700);
             startTimerHz (30);   // reflects the transport in the UI; schedules no audio
         }
 
@@ -216,9 +227,13 @@ namespace
 
             statusLabel.setBounds (area.removeFromBottom (M::statusHeight).reduced (M::padding, 0));
 
-            juce::Component* items[] { &channelRack, &splitter, &dock };
+            juce::Component* items[] { &channelRack, &splitter, nullptr };
             workspace.layOutComponents (items, 3, area.getX(), area.getY(), area.getWidth(), area.getHeight(),
                                         true, true);
+
+            area.setTop (splitter.getBottom());
+            stepEditor.setBounds (area.removeFromTop (StepEditorComponent::preferredHeight));   // follows the pad columns
+            dock.setBounds (area);
 
             // Pattern actions live in the Channel Rack header.
             auto actions = channelRack.getBounds().removeFromTop (M::panelHeaderHeight).reduced (M::gap, 3);
@@ -226,22 +241,22 @@ namespace
             actions.removeFromRight (M::gap);
             loadButton.setBounds (actions.removeFromRight (96));
             actions.removeFromRight (M::sectionGap);
-            applyButton.setBounds (actions.removeFromRight (150));
+            exportButton.setBounds (actions.removeFromRight (110));
         }
 
     private:
         void timerCallback() override
         {
+            if (exporter.isRunning())
+                exportButton.setButtonText ("Cancel (" + juce::String (juce::roundToInt (exporter.getProgress() * 100.0f)) + "%)");
+
             auto* edit = engineHost.getEdit();
 
             if (edit == nullptr || playback == nullptr)
                 return;
 
-            if (tempoChanged)
-            {
-                tempoChanged = false;
-                applyPattern();
-            }
+            if (playbackIsStale)
+                updatePlayback();
 
             const bool isPlaying = edit->getTransport().isPlaying();
             playButton.setToggleState (isPlaying, juce::dontSendNotification);
@@ -272,27 +287,38 @@ namespace
                              }
 
                              channelRack.setSample (lane, file);
-                             showStatus ("Loaded " + file.getFileName() + ". Apply the pattern to hear it.", false);
+                             showStatus ("Loaded " + file.getFileName(), false);
+                             playbackIsStale = true;
                          },
                          "*.wav");
         }
 
-        void applyPattern()
+        /** Makes playback match the pattern, samples and tempo now. */
+        void updatePlayback()
         {
-            if (playback == nullptr)
-            {
-                showStatus ("Tracktion Engine has no Edit.", true);
-                return;
-            }
+            playbackIsStale = false;
 
-            const auto result = playback->apply (pattern);
-            hasApplied = true;
-            showStatus (result.message, result.isError);
+            if (playback == nullptr)
+                return;
+
+            const auto result = playback->update (pattern);
+
+            // Reported once, not again for every edit that leaves it unresolved.
+            if (result.message != lastPlaybackMessage)
+            {
+                const bool isShowingLast = statusLabel.getText() == lastPlaybackMessage;
+                lastPlaybackMessage = result.message;
+
+                if (result.message.isNotEmpty())
+                    showStatus (result.message, result.isError);
+                else if (isShowingLast)
+                    showStatus ("Ready", false);
+            }
         }
 
-        void choosePatternFileToSave()
+        void chooseProjectFileToSave()
         {
-            openChooser ("Save Pattern",
+            openChooser ("Save Beat",
                          juce::FileBrowserComponent::saveMode
                              | juce::FileBrowserComponent::canSelectFiles
                              | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -310,29 +336,185 @@ namespace
                                  }
                              }
 
-                             const auto result = PatternSerializer::saveToFile (pattern, file);
+                             const auto result = ProjectSerializer::saveToFile (getProject(), file);
+
+                             if (result.wasOk())
+                                 showProjectName (file);
+
                              showStatus (result.wasOk() ? "Saved " + file.getFileName()
                                                         : "Save failed: " + result.getErrorMessage(),
                                          result.failed());
                          });
         }
 
-        void choosePatternFileToLoad()
+        void chooseProjectFileToOpen()
         {
-            openChooser ("Load Pattern",
+            openChooser ("Open Beat",
                          juce::FileBrowserComponent::openMode
                              | juce::FileBrowserComponent::canSelectFiles,
                          [this] (const juce::File& file)
                          {
-                             const auto result = PatternSerializer::loadFromFile (file, pattern);
+                             auto project = getProject();   // what an older, pattern-only file leaves unchanged
+                             const auto result = ProjectSerializer::loadFromFile (file, project);
 
-                             if (result.wasOk())
-                                 channelRack.refresh();
+                             if (result.failed())
+                             {
+                                 showStatus ("Open failed: " + result.getErrorMessage(), true);
+                                 return;
+                             }
 
-                             showStatus (result.wasOk() ? "Loaded " + file.getFileName()
-                                                        : "Load failed: " + result.getErrorMessage(),
-                                         result.failed());
+                             const auto missing = setProject (project);
+                             showProjectName (file);
+
+                             showStatus (missing.isEmpty() ? "Opened " + file.getFileName()
+                                                           : "Opened " + file.getFileName() + ". Missing samples: "
+                                                                 + missing.joinIntoString (", "),
+                                         ! missing.isEmpty());
                          });
+        }
+
+        BeatProject getProject() const
+        {
+            BeatProject project;
+            project.tempoBpm = tempo.getValue();
+            project.pattern = pattern;
+
+            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+                project.channels[static_cast<size_t> (lane)] = channelRack.getSettings (lane);
+
+            return project;
+        }
+
+        /** Returns the names of the samples that could not be read. */
+        juce::StringArray setProject (const BeatProject& project)
+        {
+            juce::StringArray missing;
+
+            pattern = project.pattern;
+            channelRack.refresh();
+            stepEditor.refresh();
+            tempo.setValue (project.tempoBpm);
+
+            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            {
+                const auto& channel = project.channels[static_cast<size_t> (lane)];
+                const bool isReadable = playback != nullptr ? playback->restoreSample (lane, channel.sample)
+                                                            : channel.sample == juce::File() || channel.sample.existsAsFile();
+
+                channelRack.setMixer (lane, channel);
+                channelRack.setSample (lane, channel.sample, ! isReadable);
+
+                if (! isReadable)
+                    missing.add (channel.sample.getFileName());
+            }
+
+            playbackIsStale = true;
+            return missing;
+        }
+
+        void exportButtonClicked()
+        {
+            if (exporter.isRunning())
+            {
+                exporter.cancel();
+                exportButton.setButtonText (exportText);
+                showStatus ("Export cancelled", false);
+                return;
+            }
+
+            auto content = std::make_unique<ExportOptionsComponent> (exportOptions, [this] (const ExportOptions& options)
+            {
+                exportOptions = options;
+                chooseExportFile();
+            });
+
+            juce::CallOutBox::launchAsynchronously (std::move (content), getLocalArea (&exportButton, exportButton.getLocalBounds()), this);
+        }
+
+        void chooseExportFile()
+        {
+            openChooser ("Export WAV",
+                         juce::FileBrowserComponent::saveMode
+                             | juce::FileBrowserComponent::canSelectFiles
+                             | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [this] (juce::File file)
+                         {
+                             const auto typed = file;
+
+                             if (! file.hasFileExtension ("wav"))
+                                 file = file.getSiblingFile (file.getFileName() + ".wav");
+
+                             // The dialog only asked about overwriting the name as typed.
+                             juce::StringArray existing;
+
+                             if (file != typed && file.exists())
+                                 existing.add (file.getFileName());
+
+                             if (exportOptions.includeStems)
+                                 for (const auto& stem : BeatExporter::getStemFiles (getProject(), file))
+                                     if (stem.exists())
+                                         existing.add (stem.getFileName());
+
+                             if (existing.isEmpty())
+                             {
+                                 startExport (file);
+                                 return;
+                             }
+
+                             overwriteQuestion = juce::AlertWindow::showScopedAsync (
+                                 juce::MessageBoxOptions()
+                                     .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                     .withTitle ("Replace files?")
+                                     .withMessage ("These files already exist:\n" + existing.joinIntoString ("\n"))
+                                     .withButton ("Replace", 1)
+                                     .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
+                                     .withAssociatedComponent (this),
+                                 [this, file] (int button) { if (button == 1) startExport (file); });
+                         },
+                         "*.wav");
+        }
+
+        void startExport (const juce::File& file)
+        {
+            const auto result = exporter.start (getProject(), file, exportOptions,
+                                                [this] (const BeatExporter::Outcome& outcome) { exportFinished (outcome); });
+
+            if (result.failed())
+                showStatus ("Export failed: " + result.getErrorMessage(), true);
+            else
+                showStatus ("Exporting " + file.getFileName(), false);
+        }
+
+        void exportFinished (const BeatExporter::Outcome& outcome)
+        {
+            exportButton.setButtonText (exportText);
+
+            if (outcome.result.failed())
+            {
+                showStatus ("Export failed: " + outcome.result.getErrorMessage(), true);
+                return;
+            }
+
+            auto message = "Exported " + outcome.files.getFirst().getFileName();
+
+            if (outcome.files.size() > 1)
+                message << " and " << outcome.files.size() - 1 << " stem(s)";
+
+            juce::StringArray clipped;
+
+            for (const auto& file : outcome.clipped)
+                clipped.add (file.getFileName());
+
+            if (! clipped.isEmpty())
+                message << ". Too loud, so it distorts: " << clipped.joinIntoString (", ") << ". Lower the channel volumes.";
+
+            showStatus (message, ! clipped.isEmpty());
+        }
+
+        void showProjectName (const juce::File& file)
+        {
+            projectLabel.setText (file.getFileNameWithoutExtension(), juce::dontSendNotification);
+            projectLabel.setTooltip (file.getFullPathName());
         }
 
         void openChooser (const juce::String& title, int browserFlags,
@@ -362,9 +544,11 @@ namespace
         EngineHost& engineHost;
         DrumPattern& pattern;
         std::unique_ptr<PatternPlayback> playback;
-        bool hasApplied = false, tempoChanged = false;
-        juce::TextButton applyButton { "Apply Pattern to Edit" };
-        juce::TextButton saveButton { "Save Pattern" }, loadButton { "Load Pattern" };
+        bool playbackIsStale = true;        // the timer updates it, which limits the rate while dragging
+        juce::String lastPlaybackMessage;
+        static constexpr auto exportText = "Export WAV...";
+        juce::TextButton exportButton { exportText };
+        juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
         IconButton playButton { "Play", Studio::Icon::play }, stopButton { "Stop", Studio::Icon::stop };
         BpmReadout tempo;
@@ -376,6 +560,11 @@ namespace
         juce::TooltipWindow tooltips { this };
         juce::Label titleLabel, projectLabel;
         ChannelRackComponent channelRack;
+        StepEditorComponent stepEditor;
+
+        BeatExporter exporter;
+        ExportOptions exportOptions;
+        juce::ScopedMessageBox overwriteQuestion;
         juce::StretchableLayoutManager workspace;
         juce::StretchableLayoutResizerBar splitter { &workspace, 1, false };
         DockPlaceholder dock;
@@ -392,7 +581,7 @@ namespace
         {
             setContentOwned (new MainComponent (host, pattern), true);
             setResizable (true, false);
-            setResizeLimits (960, 500, 10000, 10000);
+            setResizeLimits (960, 560, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }
