@@ -1,0 +1,194 @@
+#include "TestHelpers.h"
+#include "BeatExporter.h"
+
+class ExportTests  : public juce::UnitTest
+{
+public:
+    ExportTests()  : juce::UnitTest ("Export", "AIDrivenDAW") {}
+
+    // Created here rather than with the test object, which exists before JUCE is initialised.
+    void initialise() override    { host = std::make_unique<TestHelpers::TestEngine>(); }
+    void shutdown() override      { host.reset(); }
+
+    void runTest() override
+    {
+        const TestHelpers::TemporaryFolder temp;
+        const auto master = temp.folder.getChildFile ("beat.wav");
+
+        // At 125 BPM a step is 0.12 s, so the pattern is 1.92 s: 92160 samples at 48 kHz.
+        BeatProject project;
+        project.tempoBpm = 125.0;
+        project.pattern.setStep (0, 0, { true, 127, 0 });
+        project.pattern.setStep (0, 4, { true, 64, 10 });     // 10 ticks are 5 ms
+        project.pattern.setStep (1, 15, { true, 127, 0 });
+        project.channels[0].sample = TestHelpers::writeSample (temp.folder.getChildFile ("kick.wav"), 0.5f, 0.01);
+        project.channels[1].sample = TestHelpers::writeSample (temp.folder.getChildFile ("snare.wav"), 0.25f, 0.5);
+
+        const float masterGain = juce::Decibels::decibelsToGain (-3.0f);   // Tracktion's default master volume
+
+        beginTest ("The file is 24-bit stereo with every hit in place");
+        {
+            const auto outcome = run (project, master, { 2, 48000.0, false, false });
+            expect (outcome.files == juce::Array<juce::File> { master });
+            expect (outcome.clipped.isEmpty());
+
+            const auto audio = read (master);
+            expectEquals (audio.bitsPerSample, 24);
+            expectEquals (audio.numChannels, 2);
+            expectEquals (audio.sampleRate, 48000.0);
+            expectEquals (static_cast<int> (audio.left.size()), 2 * 92160);
+
+            const auto hits = TestHelpers::findHits (audio.left);
+            const std::vector<int> expected { 0, 23280, 86400, 92160 + 23280, 92160 + 86400 };   // the kick at 92160 is under the snare's tail
+            expectEquals (static_cast<int> (hits.size()), static_cast<int> (expected.size()));
+
+            for (size_t i = 0; i < juce::jmin (hits.size(), expected.size()); ++i)
+                expectWithinAbsoluteError (hits[i], expected[i], 1);
+
+            expectWithinAbsoluteError (audio.left[240], 0.5f * masterGain, 0.001f);
+            expectWithinAbsoluteError (audio.left[23280 + 240], 0.5f * masterGain * 64.0f / 127.0f, 0.001f);
+            expectWithinAbsoluteError (audio.left[92160 + 240], 0.75f * masterGain, 0.001f);
+        }
+
+        beginTest ("Ringing out adds the tail of the last hit");
+        {
+            run (project, master, { 1, 48000.0, true, false });
+            expectEquals (static_cast<int> (read (master).left.size()), 86400 + 24000);
+        }
+
+        beginTest ("Other sample rates keep the timing");
+        {
+            for (const double rate : { 44100.0, 96000.0 })
+            {
+                run (project, master, { 1, rate, false, false });
+                const auto audio = read (master);
+                expectEquals (audio.sampleRate, rate);
+                expectWithinAbsoluteError (static_cast<int> (audio.left.size()), juce::roundToInt (1.92 * rate), 1);
+
+                const auto hits = TestHelpers::findHits (audio.left);
+                expect (hits.size() >= 3);
+
+                if (hits.size() >= 3)
+                    expectWithinAbsoluteError (hits[1] / rate, 0.485, 0.0001);
+            }
+        }
+
+        beginTest ("Stems line up with the master and add up to it");
+        {
+            auto mixed = project;
+            mixed.channels[0].pan = -0.5;
+            mixed.channels[1].volumeDb = -6.0;
+
+            const auto outcome = run (mixed, master, { 1, 48000.0, true, true });
+            expectEquals (outcome.files.size(), 3);
+            expect (outcome.files.getLast().getFileName() == "beat - Snare.wav");
+
+            const auto whole = read (master);
+            const auto kick = read (temp.folder.getChildFile ("beat - Kick.wav"));
+            const auto snare = read (temp.folder.getChildFile ("beat - Snare.wav"));
+            expect (kick.left.size() == whole.left.size() && snare.left.size() == whole.left.size());
+
+            float largestError = 0.0f;
+
+            for (size_t i = 0; i < juce::jmin (whole.left.size(), kick.left.size(), snare.left.size()); ++i)
+                largestError = juce::jmax (largestError, std::abs (whole.left[i] - kick.left[i] - snare.left[i]));
+
+            expectLessThan (largestError, 0.00001f);
+            expectGreaterThan (kick.left[240], kick.right[240]);
+        }
+
+        beginTest ("Mute and solo are respected");
+        {
+            auto muted = project;
+            muted.channels[1].muted = true;
+            expectEquals (run (muted, master, { 1, 48000.0, false, true }).files.size(), 2);
+            expectEquals (static_cast<int> (TestHelpers::findHits (read (master).left).size()), 2);
+
+            auto soloed = project;
+            soloed.channels[1].soloed = true;
+            run (soloed, master, { 1, 48000.0, false, false });
+            expectEquals (static_cast<int> (TestHelpers::findHits (read (master).left).size()), 1);
+        }
+
+        beginTest ("Clipping is reported");
+        {
+            auto loud = project;
+            loud.channels[0].sample = TestHelpers::writeSample (temp.folder.getChildFile ("loud.wav"), 0.99f, 0.01);
+            loud.channels[0].volumeDb = 6.0;
+            expect (run (loud, master, { 1, 48000.0, false, false }).clipped.contains (master));
+        }
+
+        beginTest ("Failures leave an existing file alone");
+        {
+            const auto before = read (master).left;
+            BeatExporter exporter (host->engine);
+            const auto start = [&] (const BeatProject& p) { return exporter.start (p, master, {}, [] (const auto&) {}); };
+
+            expect (start (BeatProject()).failed());
+
+            auto missing = project;
+            missing.channels[0].sample = temp.folder.getChildFile ("missing.wav");
+            expect (start (missing).failed());
+
+            expect (exporter.start (project, master, { 32, 96000.0, true, true }, [this] (const auto&) { expect (false, "Cancelled exports do not finish"); }).wasOk());
+            expect (exporter.isRunning());
+            expect (start (project).failed());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            exporter.cancel();
+            expect (! exporter.isRunning());
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+            expect (read (master).left == before);
+            expectEquals (temp.folder.findChildFiles (juce::File::findFiles, false, "*temp*").size(), 0);
+        }
+    }
+
+private:
+    struct Audio
+    {
+        double sampleRate = 0.0;
+        int bitsPerSample = 0, numChannels = 0;
+        std::vector<float> left, right;
+    };
+
+    static Audio read (const juce::File& file)
+    {
+        const std::unique_ptr<juce::AudioFormatReader> reader (
+            juce::WavAudioFormat().createReaderFor (file.createInputStream().release(), true));
+
+        if (reader == nullptr)
+            return {};
+
+        juce::AudioBuffer<float> buffer (2, static_cast<int> (reader->lengthInSamples));
+        reader->read (&buffer, 0, buffer.getNumSamples(), 0, true, true);
+
+        const auto channel = [&buffer] (int index)
+        {
+            return std::vector<float> (buffer.getReadPointer (index), buffer.getReadPointer (index) + buffer.getNumSamples());
+        };
+
+        return { reader->sampleRate, static_cast<int> (reader->bitsPerSample), static_cast<int> (reader->numChannels),
+                 channel (0), channel (1) };
+    }
+
+    BeatExporter::Outcome run (const BeatProject& project, const juce::File& file, const ExportOptions& options)
+    {
+        BeatExporter exporter (host->engine);
+        BeatExporter::Outcome outcome;
+        bool isFinished = false;
+
+        const auto started = exporter.start (project, file, options, [&] (const auto& o) { outcome = o; isFinished = true; });
+        expect (started.wasOk(), started.getErrorMessage());
+
+        for (int i = 0; i < 2000 && started.wasOk() && ! isFinished; ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+
+        expect (isFinished, "The export did not finish");
+        expect (outcome.result.wasOk(), outcome.result.getErrorMessage());
+        return outcome;
+    }
+
+    std::unique_ptr<TestHelpers::TestEngine> host;
+};
+
+static ExportTests exportTests;

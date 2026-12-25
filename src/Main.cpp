@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
 #include "DockPlaceholder.h"
+#include "ExportOptionsComponent.h"
 #include "StepEditorComponent.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
@@ -37,6 +38,8 @@ namespace
             stopTransport();
             edit.reset();
         }
+
+        te::Engine& getEngine()                         { return engine; }
 
         /** Null if the Edit could not be created. */
         te::Edit* getEdit() const                       { return edit.get(); }
@@ -87,7 +90,8 @@ namespace
     {
     public:
         MainComponent (EngineHost& host, DrumPattern& patternToEdit)
-            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit), stepEditor (patternToEdit)
+            : engineHost (host), pattern (patternToEdit), channelRack (patternToEdit), stepEditor (patternToEdit),
+              exporter (host.getEngine())
         {
             if (auto* edit = host.getEdit())
                 playback = std::make_unique<PatternPlayback> (*edit);
@@ -137,7 +141,7 @@ namespace
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
                      &engineBadge, &channelRack, &splitter, &stepEditor, &dock, &statusLabel,
-                     &saveButton, &loadButton })   // last: they sit on the rack header
+                     &exportButton, &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
 
             splitter.setTitle ("Resize Channel Rack");
@@ -154,6 +158,7 @@ namespace
 
             saveButton.onClick = [this] { chooseProjectFileToSave(); };
             loadButton.onClick = [this] { chooseProjectFileToOpen(); };
+            exportButton.onClick = [this] { exportButtonClicked(); };
 
             setSize (1200, 700);
             startTimerHz (30);   // reflects the transport in the UI; schedules no audio
@@ -235,11 +240,16 @@ namespace
             saveButton.setBounds (actions.removeFromRight (96));
             actions.removeFromRight (M::gap);
             loadButton.setBounds (actions.removeFromRight (96));
+            actions.removeFromRight (M::sectionGap);
+            exportButton.setBounds (actions.removeFromRight (110));
         }
 
     private:
         void timerCallback() override
         {
+            if (exporter.isRunning())
+                showStatus ("Exporting: " + juce::String (juce::roundToInt (exporter.getProgress() * 100.0f)) + "%", false);
+
             auto* edit = engineHost.getEdit();
 
             if (edit == nullptr || playback == nullptr)
@@ -407,6 +417,105 @@ namespace
             return missing;
         }
 
+        void exportButtonClicked()
+        {
+            if (exporter.isRunning())
+            {
+                exporter.cancel();
+                exportButton.setButtonText (exportText);
+                showStatus ("Export cancelled", false);
+                return;
+            }
+
+            auto content = std::make_unique<ExportOptionsComponent> (exportOptions, [this] (const ExportOptions& options)
+            {
+                exportOptions = options;
+                chooseExportFile();
+            });
+
+            juce::CallOutBox::launchAsynchronously (std::move (content), getLocalArea (&exportButton, exportButton.getLocalBounds()), this);
+        }
+
+        void chooseExportFile()
+        {
+            openChooser ("Export WAV",
+                         juce::FileBrowserComponent::saveMode
+                             | juce::FileBrowserComponent::canSelectFiles
+                             | juce::FileBrowserComponent::warnAboutOverwriting,
+                         [this] (juce::File file)
+                         {
+                             const auto typed = file;
+
+                             if (! file.hasFileExtension ("wav"))
+                                 file = file.getSiblingFile (file.getFileName() + ".wav");
+
+                             // The dialog only asked about overwriting the name as typed.
+                             juce::StringArray existing;
+
+                             if (file != typed && file.exists())
+                                 existing.add (file.getFileName());
+
+                             if (exportOptions.includeStems)
+                                 for (const auto& stem : BeatExporter::getStemFiles (getProject(), file))
+                                     if (stem.exists())
+                                         existing.add (stem.getFileName());
+
+                             if (existing.isEmpty())
+                             {
+                                 startExport (file);
+                                 return;
+                             }
+
+                             overwriteQuestion = juce::AlertWindow::showScopedAsync (
+                                 juce::MessageBoxOptions()
+                                     .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                     .withTitle ("Replace files?")
+                                     .withMessage ("These files already exist:\n" + existing.joinIntoString ("\n"))
+                                     .withButton ("Replace", 1)
+                                     .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
+                                     .withAssociatedComponent (this),
+                                 [this, file] (int button) { if (button == 1) startExport (file); });
+                         },
+                         "*.wav");
+        }
+
+        void startExport (const juce::File& file)
+        {
+            const auto result = exporter.start (getProject(), file, exportOptions,
+                                                [this] (const BeatExporter::Outcome& outcome) { exportFinished (outcome); });
+
+            if (result.failed())
+                showStatus ("Export failed: " + result.getErrorMessage(), true);
+            else
+                exportButton.setButtonText ("Cancel Export");
+        }
+
+        void exportFinished (const BeatExporter::Outcome& outcome)
+        {
+            exportButton.setButtonText (exportText);
+
+            if (outcome.result.failed())
+            {
+                showStatus ("Export failed: " + outcome.result.getErrorMessage(), true);
+                return;
+            }
+
+            auto message = "Exported " + outcome.files.getFirst().getFileName();
+
+            if (outcome.files.size() > 1)
+                message << " and " << outcome.files.size() - 1 << " stem(s)";
+
+            juce::StringArray clipped;
+
+            for (const auto& file : outcome.clipped)
+                clipped.add (file.getFileName());
+
+            if (! clipped.isEmpty())
+                message << ". Too loud, so it distorts: " << clipped.joinIntoString (", ") << ". Lower the channel volumes.";
+
+            showStatus (message, ! clipped.isEmpty());
+        }
+
         void showProjectName (const juce::File& file)
         {
             projectLabel.setText (file.getFileNameWithoutExtension(), juce::dontSendNotification);
@@ -442,6 +551,8 @@ namespace
         std::unique_ptr<PatternPlayback> playback;
         bool playbackIsStale = true;        // the timer updates it, which limits the rate while dragging
         juce::String lastPlaybackMessage;
+        static constexpr auto exportText = "Export WAV...";
+        juce::TextButton exportButton { exportText };
         juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
         IconButton playButton { "Play", Studio::Icon::play }, stopButton { "Stop", Studio::Icon::stop };
@@ -455,6 +566,10 @@ namespace
         juce::Label titleLabel, projectLabel;
         ChannelRackComponent channelRack;
         StepEditorComponent stepEditor;
+
+        BeatExporter exporter;
+        ExportOptions exportOptions;
+        juce::ScopedMessageBox overwriteQuestion;
         juce::StretchableLayoutManager workspace;
         juce::StretchableLayoutResizerBar splitter { &workspace, 1, false };
         DockPlaceholder dock;
