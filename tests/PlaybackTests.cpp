@@ -40,11 +40,11 @@ public:
             pattern.setEnabled (0, 3, true);
             pattern.setEnabled (0, 4, true);
             pattern.setMicroOffsetTicks (0, 4, -20);
-            expectEquals (playback.update (pattern).message, juce::String());
+            expectEquals (playback.update (pattern, {}).message, juce::String());
             expectStarts (*host.edit, { 0.0, 0.384, 0.47 });
 
             host.edit->tempoSequence.getTempo (0)->setBpm (62.5);
-            playback.update (pattern);
+            playback.update (pattern, {});
             expectStarts (*host.edit, { 0.0, 0.768, 0.94 });
         }
 
@@ -57,13 +57,13 @@ public:
             DrumPattern pattern;
             pattern.setEnabled (0, 0, true);
             pattern.setEnabled (0, 4, true);
-            playback.update (pattern);
+            playback.update (pattern, {});
             const auto before = getClips (*host.edit);
 
             pattern.setVelocity (0, 0, 40);
             pattern.setEnabled (0, 8, true);
             pattern.setEnabled (0, 4, false);
-            playback.update (pattern);
+            playback.update (pattern, {});
             const auto after = getClips (*host.edit);
 
             expectEquals (after.size(), 2);
@@ -72,18 +72,18 @@ public:
 
             const auto other = TestHelpers::writeSample (temp.folder.getChildFile ("other.wav"), 0.5f, 0.02);
             playback.setSample (0, other);
-            playback.update (pattern);
+            playback.update (pattern, {});
             expectEquals (getClips (*host.edit).size(), 2);
 
             for (auto* clip : getClips (*host.edit))
                 expect (dynamic_cast<tracktion::AudioClipBase*> (clip)->getOriginalFile() == other);
 
             playback.restoreSample (0, {});
-            expect (playback.update (pattern).message.contains ("Kick"));
+            expect (playback.update (pattern, {}).message.contains ("Kick"));
             expect (getClips (*host.edit).isEmpty());
 
             playback.restoreSample (0, temp.folder.getChildFile ("missing.wav"));
-            expect (playback.update (pattern).isError);
+            expect (playback.update (pattern, {}).isError);
         }
 
         beginTest ("The first hit is complete, and edits are heard while playing");
@@ -97,7 +97,7 @@ public:
             DrumPattern pattern;
             pattern.setEnabled (0, 0, true);
             pattern.setEnabled (0, 8, true);
-            playback.update (pattern);
+            playback.update (pattern, {});
 
             device.play (0.5);   // stopped, as before Play is pressed
 
@@ -107,7 +107,7 @@ public:
 
             auto audio = device.play (1.5);
             pattern.setEnabled (0, 4, true);
-            playback.update (pattern);
+            playback.update (pattern, {});
             const auto rest = device.play (2.5);
             audio.insert (audio.end(), rest.begin(), rest.end());
             transport.stop (false, false);
@@ -125,6 +125,47 @@ public:
 
                 for (size_t i = 0; i < hits.size(); ++i)
                     expectWithinAbsoluteError (hits[i], expected[i], 1);
+            }
+        }
+
+        beginTest ("Melody notes can be auditioned, and edits to them are heard while playing");
+        {
+            TestHelpers::TestEngine host;
+            TestHelpers::OfflineDevice device (host.engine);
+            PatternPlayback playback (*host.edit);
+            expect (playback.setSample (BeatProject::melodyChannel,
+                                        TestHelpers::writeSample (temp.folder.getChildFile ("808.wav"), 0.5f, 3.0)).wasOk());
+
+            Melody melody;
+            melody.notes = { { 0, 480, PatternPlayback::sampleRootNote, 127 } };
+            playback.update ({}, melody);
+            expect (TestHelpers::findHits (device.play (0.5)).empty());
+
+            playback.audition (PatternPlayback::sampleRootNote, 100);
+            expectEquals (static_cast<int> (TestHelpers::findHits (device.play (0.2)).size()), 1);
+            playback.stopAudition();
+            device.play (0.2);
+            expect (TestHelpers::findHits (device.play (0.2)).empty());
+
+            // At 120 BPM a tick is 25 samples.
+            auto& transport = host.edit->getTransport();
+            transport.setPosition ({});
+            transport.play (false);
+
+            auto audio = device.play (1.0);
+            melody.notes.push_back ({ 2880, 480, PatternPlayback::sampleRootNote, 127 });
+            playback.update ({}, melody);
+            const auto rest = device.play (0.9);
+            audio.insert (audio.end(), rest.begin(), rest.end());
+            transport.stop (false, false);
+
+            const auto hits = TestHelpers::findHits (audio);
+            expectEquals (static_cast<int> (hits.size()), 2);
+
+            if (hits.size() == 2)
+            {
+                expectWithinAbsoluteError (hits[0], 0, 48);
+                expectWithinAbsoluteError (hits[1], 72000, 48);
             }
         }
     }

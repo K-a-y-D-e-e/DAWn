@@ -205,7 +205,13 @@ tempo and each channel's sample and mixer settings. The numbers below are exampl
       "soloed": false
     }
   ],
-  "pattern": { "schema": "ai-daw.step-pattern", "version": 1 }
+  "pattern": { "schema": "ai-daw.step-pattern", "version": 1 },
+  "melody": {
+    "bars": 4,
+    "events": [
+      { "type": "note", "start_tick": 0, "duration_ticks": 960, "note": 36, "velocity": 100 }
+    ]
+  }
 }
 ```
 
@@ -214,6 +220,10 @@ tempo and each channel's sample and mixer settings. The numbers below are exampl
 - `relative_path` is relative to the project file and is tried first, so a folder holding
   the project and its samples can be moved. It is left out across different drives.
 - `tempo_bpm` is 20-300, `volume_db` is -60 to 6 and `pan` is -1 to 1.
+- `channels` holds the four drum lanes and `bass`, which plays the melody. Without a
+  sample, `bass` uses a built-in sine synth. Its sample sounds at its own pitch on note 36.
+- `melody` holds the piano roll. `bars` is 1-8: how many times the pattern plays before the
+  beat loops. Events have the same fields as in the MIDI schema above. It may be left out.
 - A plain step-pattern file can also be opened. It replaces only the pattern.
 
 ## 5. Milestone Roadmap

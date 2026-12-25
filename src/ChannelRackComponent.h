@@ -4,7 +4,7 @@
 #include "BeatProject.h"
 #include "TransportControls.h"
 
-/** Channel strips and step pads for a DrumPattern.
+/** Channel strips for a beat, with step pads for the drums and a small view of the melody.
 
     Mixer controls report changes through the callbacks; the owner connects them
     to the engine.
@@ -12,10 +12,14 @@
 class ChannelRackComponent  : public juce::Component
 {
 public:
-    explicit ChannelRackComponent (DrumPattern& patternToEdit)  : pattern (patternToEdit)
+    ChannelRackComponent (DrumPattern& patternToEdit, const Melody& melodyToShow)
+        : pattern (patternToEdit), melody (melodyToShow)
     {
+        for (int channel = 0; channel < BeatProject::numChannels; ++channel)
+            setUpStrip (channel);
+
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-            setUpLane (lane);
+            setUpPads (lane);
 
         refresh();
     }
@@ -24,7 +28,7 @@ public:
     static constexpr int getHeightForLaneHeight (int laneHeight)
     {
         return Studio::Metrics::panelHeaderHeight
-                 + DrumPattern::numLanes * laneHeight
+                 + BeatProject::numChannels * laneHeight
                  + 2 * Studio::Metrics::gap;
     }
 
@@ -42,7 +46,7 @@ public:
         strip (lane).sample = file;
         const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
-        label.setText (isEmpty ? "No sample" : (isMissing ? "Missing: " : "") + file.getFileName(),
+        label.setText (isEmpty ? (lane == BeatProject::melodyChannel ? "Sine synth" : "No sample") : (isMissing ? "Missing: " : "") + file.getFileName(),
                        juce::dontSendNotification);
         label.setTooltip (file.getFullPathName());
         label.setColour (juce::Label::textColourId, isEmpty ? Studio::Colours::textMuted
@@ -69,9 +73,11 @@ public:
         return { s.sample, s.volume.getValue(), s.pan.getValue(), s.mute.getToggleState(), s.solo.getToggleState() };
     }
 
-    /** Updates the pads after the pattern has been changed elsewhere. */
+    /** Updates the pads and the melody view after they have been changed elsewhere. */
     void refresh()
     {
+        repaint (rowBounds (BeatProject::melodyChannel));
+
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
         {
             for (int step = 0; step < DrumPattern::numSteps; ++step)
@@ -86,7 +92,7 @@ public:
         }
     }
 
-    /** Marks the lane shown in the step editor. */
+    /** Marks the drum lane shown in the step editor. */
     void selectLane (int lane)
     {
         for (int i = 0; i < DrumPattern::numLanes; ++i)
@@ -138,7 +144,7 @@ public:
 
         Studio::drawPanel (g, getLocalBounds(), "CHANNEL RACK");
 
-        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+        for (int lane = 0; lane < BeatProject::numChannels; ++lane)
         {
             const auto row = rowBounds (lane);
 
@@ -160,13 +166,15 @@ public:
             g.setColour (C::bevel);
             g.fillRect (x + 1, top, 1, DrumPattern::numLanes * rowBounds (0).getHeight());
         }
+
+        paintMelody (g);
     }
 
     void resized() override
     {
         namespace M = Studio::Metrics;
 
-        for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+        for (int lane = 0; lane < BeatProject::numChannels; ++lane)
         {
             auto row = rowBounds (lane);
             auto& s = strip (lane);
@@ -192,6 +200,9 @@ public:
                                 .withSizeKeepingCentre (M::knobSize, M::knobSize));
             row.removeFromLeft (M::sectionGap);
             row.removeFromRight (M::padding);
+
+            if (lane == BeatProject::melodyChannel)
+                continue;
 
             // Pads share the remaining width, with a wider gap between beats.
             const int padsWidth = row.getWidth() - 3 * M::beatGap;
@@ -219,10 +230,48 @@ private:
         juce::Slider volume, pan;
     };
 
-    void setUpLane (int lane)
+    void paintMelody (juce::Graphics& g)
+    {
+        const auto area = rowBounds (BeatProject::melodyChannel)
+                              .withLeft (padAt (0, 0).getX())
+                              .withRight (padAt (0, DrumPattern::numSteps - 1).getRight())
+                              .reduced (0, 5).toFloat();
+        Studio::drawSurface (g, area, Studio::Colours::canvas);
+
+        const int loopTicks = melody.bars * pattern.getLengthTicks();
+        int lowest = 127, highest = 0;
+
+        for (const auto& note : melody.notes)
+        {
+            if (note.startTick < loopTicks)
+            {
+                lowest = juce::jmin (lowest, note.note);
+                highest = juce::jmax (highest, note.note);
+            }
+        }
+
+        // At least an octave high, so that small steps look small.
+        const int spare = juce::jmax (0, 12 - (highest - lowest));
+        const auto inner = area.reduced (3.0f);
+        const float noteHeight = inner.getHeight() / static_cast<float> (highest - lowest + spare + 1);
+        g.setColour (Studio::Colours::lane (BeatProject::melodyChannel));
+
+        for (const auto& note : melody.notes)
+        {
+            if (note.startTick < loopTicks)
+            {
+                const auto toX = [&] (int tick) { return inner.getX() + inner.getWidth() * static_cast<float> (tick) / static_cast<float> (loopTicks); };
+                const float left = toX (note.startTick), right = toX (juce::jmin (note.getEndTick(), loopTicks));
+                g.fillRect (left, inner.getY() + noteHeight * (static_cast<float> (highest - note.note) + static_cast<float> (spare) * 0.5f),
+                            juce::jmax (2.0f, right - left - 1.0f), juce::jmax (2.0f, noteHeight));
+            }
+        }
+    }
+
+    void setUpStrip (int lane)
     {
         auto& s = strips[static_cast<size_t> (lane)];
-        const juce::String laneName (pattern.getLane (lane).name);
+        const juce::String laneName (BeatProject::getChannelName (pattern, lane));
 
         s.name.setText (laneName, juce::dontSendNotification);
         s.name.setFont (Studio::Fonts::heading());
@@ -235,6 +284,10 @@ private:
         s.solo.onClick = [this, lane] { if (onSoloChange) onSoloChange (lane, strip (lane).solo.getToggleState()); };
 
         s.load = std::make_unique<IconButton> ("Load sample for " + laneName, Studio::Icon::folder);
+
+        if (lane == BeatProject::melodyChannel)
+            s.load->setTooltip ("Load an 808 or other sample to play the notes. It sounds at its own pitch on C3.");
+
         s.load->onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
         addAndMakeVisible (*s.load);
 
@@ -257,6 +310,12 @@ private:
                    });
         s.pan.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).pan);
                                              if (onPanChange) onPanChange (lane, strip (lane).pan.getValue()); };
+
+    }
+
+    void setUpPads (int lane)
+    {
+        const juce::String laneName (pattern.getLane (lane).name);
 
         for (int step = 0; step < DrumPattern::numSteps; ++step)
         {
@@ -311,7 +370,7 @@ private:
         namespace M = Studio::Metrics;
 
         const auto body = getLocalBounds().withTrimmedTop (M::panelHeaderHeight + M::gap).withTrimmedBottom (M::gap);
-        const int height = juce::jlimit (M::laneMinHeight, M::laneMaxHeight, body.getHeight() / DrumPattern::numLanes);
+        const int height = juce::jlimit (M::laneMinHeight, M::laneMaxHeight, body.getHeight() / BeatProject::numChannels);
         return { 0, body.getY() + lane * height, getWidth(), height };
     }
 
@@ -323,7 +382,8 @@ private:
     }
 
     DrumPattern& pattern;
-    std::array<Strip, DrumPattern::numLanes> strips;
+    const Melody& melody;
+    std::array<Strip, BeatProject::numChannels> strips;
     std::array<juce::TextButton, DrumPattern::numLanes * DrumPattern::numSteps> pads;
     std::array<int, DrumPattern::numLanes> playheadSteps { -1, -1, -1, -1 };
 

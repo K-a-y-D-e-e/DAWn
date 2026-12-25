@@ -21,6 +21,35 @@ namespace
         return juce::jmax (0, tick);
     }
 
+    /** The notes inside the loop, in order. A note ends where the next one of the same
+        pitch starts, because MIDI cannot hold a key down twice.
+    */
+    std::vector<MelodyNote> getPlayableNotes (const Melody& melody, int loopTicks)
+    {
+        std::vector<MelodyNote> notes;
+
+        for (auto note : melody.notes)
+        {
+            if (note.startTick >= loopTicks)
+                continue;
+
+            note.lengthTicks = juce::jmin (note.lengthTicks, loopTicks - note.startTick);
+
+            // Two notes on top of each other sound once.
+            if (std::any_of (notes.begin(), notes.end(), [&note] (const auto& n) { return n.note == note.note && n.startTick == note.startTick; }))
+                continue;
+
+            for (const auto& other : melody.notes)
+                if (other.note == note.note && other.startTick > note.startTick)
+                    note.lengthTicks = juce::jmin (note.lengthTicks, other.startTick - note.startTick);
+
+            notes.push_back (note);
+        }
+
+        std::stable_sort (notes.begin(), notes.end(), [] (const auto& a, const auto& b) { return a.startTick < b.startTick; });
+        return notes;
+    }
+
     te::TimePosition tickToTime (te::Edit& edit, int tick)
     {
         const auto beats = static_cast<double> (tick) / PatternPlayback::ticksPerQuarterNote;
@@ -31,59 +60,65 @@ namespace
 PatternPlayback::PatternPlayback (te::Edit& e)  : edit (e)
 {
     // The tracks exist from the start so the mixer controls work before update().
-    edit.ensureNumberOfAudioTracks (DrumPattern::numLanes);
+    edit.ensureNumberOfAudioTracks (BeatProject::numChannels);
 
     for (auto* track : te::getAudioTracks (edit))
         if (track->getVolumePlugin() == nullptr)
             track->pluginList.addDefaultTrackPlugins (false);
+
+    createMelodyInstrument();
 }
 
-te::AudioTrack* PatternPlayback::getTrack (int lane) const
+te::AudioTrack* PatternPlayback::getTrack (int channel) const
 {
-    return te::getAudioTracks (edit)[lane];   // null if out of range
+    return te::getAudioTracks (edit)[channel];   // null if out of range
 }
 
-void PatternPlayback::setLaneVolumeDb (int lane, float decibels)
+void PatternPlayback::setVolumeDb (int channel, float decibels)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (auto* track = getTrack (lane))
+    if (auto* track = getTrack (channel))
         if (auto* volume = track->getVolumePlugin())
             volume->setVolumeDb (decibels);
 }
 
-void PatternPlayback::setLanePan (int lane, float pan)
+void PatternPlayback::setPan (int channel, float pan)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (auto* track = getTrack (lane))
+    if (auto* track = getTrack (channel))
         if (auto* volume = track->getVolumePlugin())
             volume->setPan (pan);
 }
 
-void PatternPlayback::setLaneMuted (int lane, bool muted)
+void PatternPlayback::setMuted (int channel, bool muted)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (auto* track = getTrack (lane))
+    if (auto* track = getTrack (channel))
         track->setMute (muted);
 }
 
-void PatternPlayback::setLaneSoloed (int lane, bool soloed)
+void PatternPlayback::setSoloed (int channel, bool soloed)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    if (auto* track = getTrack (lane))
+    if (auto* track = getTrack (channel))
         track->setSolo (soloed);
+}
+
+int PatternPlayback::getPlayingTick (const DrumPattern& pattern, const Melody& melody) const
+{
+    const auto beats = edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats();
+
+    // Wrapped, because the transport only loops once update() has been called.
+    return static_cast<int> (beats * ticksPerQuarterNote) % (melody.bars * pattern.getLengthTicks());
 }
 
 int PatternPlayback::getPlayingStep (const DrumPattern& pattern, int lane) const
 {
-    const int patternTicks = DrumPattern::numSteps * pattern.getStepLengthTicks();
-
-    const auto beats = edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats();
-    // Wrapped, because the transport only loops once update() has been called.
-    const int tick = static_cast<int> (beats * ticksPerQuarterNote) % patternTicks;
+    const int tick = getPlayingTick (pattern, {});
 
     int playing = -1;
 
@@ -94,7 +129,7 @@ int PatternPlayback::getPlayingStep (const DrumPattern& pattern, int lane) const
     return playing;
 }
 
-juce::Result PatternPlayback::setSample (int lane, const juce::File& file)
+juce::Result PatternPlayback::setSample (int channel, const juce::File& file)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
@@ -104,15 +139,23 @@ juce::Result PatternPlayback::setSample (int lane, const juce::File& file)
     if (! isReadable (file))
         return juce::Result::fail (file.getFileName() + " is not a readable audio file.");
 
-    samples[static_cast<size_t> (lane)] = file;
+    samples[static_cast<size_t> (channel)] = file;
+
+    if (channel == BeatProject::melodyChannel)
+        createMelodyInstrument();
+
     return juce::Result::ok();
 }
 
-bool PatternPlayback::restoreSample (int lane, const juce::File& file)
+bool PatternPlayback::restoreSample (int channel, const juce::File& file)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    samples[static_cast<size_t> (lane)] = file;
+    samples[static_cast<size_t> (channel)] = file;
+
+    if (channel == BeatProject::melodyChannel)
+        createMelodyInstrument();
+
     return file == juce::File() || isReadable (file);
 }
 
@@ -122,17 +165,117 @@ bool PatternPlayback::isReadable (const juce::File& file) const
     return file.existsAsFile() && audio.isValid() && audio.getLength() > 0.0;
 }
 
-PatternPlayback::UpdateResult PatternPlayback::update (const DrumPattern& pattern)
+void PatternPlayback::createMelodyInstrument()
+{
+    auto* track = getTrack (BeatProject::melodyChannel);
+
+    if (track == nullptr)
+        return;
+
+    if (melodyInstrument != nullptr)
+        melodyInstrument->deleteFromParent();
+
+    const auto file = samples[BeatProject::melodyChannel];
+    auto& plugins = edit.getPluginCache();
+
+    if (file == juce::File())
+    {
+        // A plain sine that starts quickly and stops with the note.
+        melodyInstrument = plugins.createNewPlugin (te::FourOscPlugin::xmlTypeName, {});
+
+        if (auto* synth = dynamic_cast<te::FourOscPlugin*> (melodyInstrument.get()))
+        {
+            synth->ampAttack->setParameter (0.003f, juce::dontSendNotification);
+            synth->ampDecay->setParameter (0.4f, juce::dontSendNotification);
+            synth->ampSustain->setParameter (70.0f, juce::dontSendNotification);
+            synth->ampRelease->setParameter (0.05f, juce::dontSendNotification);
+        }
+    }
+    else
+    {
+        melodyInstrument = plugins.createNewPlugin (te::SamplerPlugin::xmlTypeName, {});
+
+        if (auto* sampler = dynamic_cast<te::SamplerPlugin*> (melodyInstrument.get()); sampler != nullptr && isReadable (file))
+        {
+            sampler->addSound (file.getFullPathName(), file.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
+            sampler->setSoundParams (0, sampleRootNote, 0, 127);
+            sampler->flushPendingUpdates();
+        }
+    }
+
+    if (melodyInstrument != nullptr)
+        track->pluginList.insertPlugin (melodyInstrument, 0, nullptr);
+}
+
+void PatternPlayback::audition (int note, int velocity)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
-    edit.ensureNumberOfAudioTracks (DrumPattern::numLanes);
+    if (auto* track = getTrack (BeatProject::melodyChannel))
+        track->playGuideNote (note, te::MidiChannel (1), velocity, true, true);
+}
+
+void PatternPlayback::stopAudition()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    if (auto* track = getTrack (BeatProject::melodyChannel))
+        track->turnOffGuideNotes();
+}
+
+void PatternPlayback::updateMelodyClip (std::vector<MelodyNote> notes, te::TimePosition loopEnd)
+{
+    if (notes.empty())
+    {
+        if (melodyClip != nullptr)
+            melodyClip->removeFromParent();
+
+        melodyClip = nullptr;
+        return;
+    }
+
+    const te::TimeRange time { te::TimePosition(), loopEnd };
+
+    if (melodyClip == nullptr)
+    {
+        melodyClip = getTrack (BeatProject::melodyChannel)->insertMIDIClip (BeatProject::melodyChannelName, time, nullptr);
+        melodyClipNotes.clear();
+
+        if (melodyClip == nullptr)
+            return;
+    }
+    else if (melodyClip->getPosition().time != time)
+    {
+        melodyClip->setPosition ({ time, {} });
+    }
+
+    if (notes == melodyClipNotes)
+        return;
+
+    auto& sequence = melodyClip->getSequence();
+    sequence.clear (nullptr);
+
+    for (const auto& n : notes)
+        sequence.addNote (n.note, te::BeatPosition::fromBeats (static_cast<double> (n.startTick) / ticksPerQuarterNote),
+                          te::BeatDuration::fromBeats (static_cast<double> (n.lengthTicks) / ticksPerQuarterNote),
+                          n.velocity, 0, nullptr);
+
+    melodyClipNotes = std::move (notes);
+}
+
+PatternPlayback::UpdateResult PatternPlayback::update (const DrumPattern& pattern, const Melody& melody)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    jassert (melody.bars >= 1 && melody.bars <= Melody::maxBars);
+
+    edit.ensureNumberOfAudioTracks (BeatProject::numChannels);
     const auto tracks = te::getAudioTracks (edit);
 
-    if (tracks.size() < DrumPattern::numLanes)
-        return { "Tracktion Engine could not create the drum tracks.", true };
+    if (tracks.size() < BeatProject::numChannels)
+        return { "Tracktion Engine could not create the tracks.", true };
 
-    const auto loopEnd = tickToTime (edit, DrumPattern::numSteps * pattern.getStepLengthTicks());
+    const int patternTicks = pattern.getLengthTicks();
+    const auto loopEnd = tickToTime (edit, melody.bars * patternTicks);
     auto& transport = edit.getTransport();
     transport.setLoopRange ({ te::TimePosition(), loopEnd });
     transport.looping = true;
@@ -150,7 +293,6 @@ PatternPlayback::UpdateResult PatternPlayback::update (const DrumPattern& patter
         for (int step = 0; step < DrumPattern::numSteps; ++step)
         {
             const auto& s = pattern.getStep (lane, step);
-            auto& clip = clips[static_cast<size_t> (lane)][static_cast<size_t> (step)];
 
             if (s.enabled && length <= 0.0)
             {
@@ -160,42 +302,56 @@ PatternPlayback::UpdateResult PatternPlayback::update (const DrumPattern& patter
                     unreadableSamples.addIfNotAlreadyThere (file.getFileName());
             }
 
-            // A clip is kept where possible, so that hits already sounding are not interrupted.
-            const bool isWanted = s.enabled && length > 0.0;
-
-            if (clip != nullptr && (! isWanted || clip->getOriginalFile() != file))
+            for (int bar = 0; bar < Melody::maxBars; ++bar)
             {
-                clip->removeFromParent();
-                clip = nullptr;
-            }
+                auto& clip = clips[static_cast<size_t> (bar)][static_cast<size_t> (lane)][static_cast<size_t> (step)];
 
-            if (! isWanted)
-                continue;
+                // A clip is kept where possible, so that hits already sounding are not interrupted.
+                const bool isWanted = s.enabled && length > 0.0 && bar < melody.bars;
 
-            const te::TimeRange time { tickToTime (edit, getStepTick (pattern, lane, step)),
-                                       te::TimeDuration::fromSeconds (length) };
+                if (clip != nullptr && (! isWanted || clip->getOriginalFile() != file))
+                {
+                    clip->removeFromParent();
+                    clip = nullptr;
+                }
 
-            if (clip == nullptr)
-            {
-                clip = tracks[lane]->insertWaveClip (juce::String (info.name) + " " + juce::String (step + 1),
-                                                     file, { time, {} }, false);
+                if (! isWanted)
+                    continue;
+
+                const te::TimeRange time { tickToTime (edit, bar * patternTicks + getStepTick (pattern, lane, step)),
+                                           te::TimeDuration::fromSeconds (length) };
 
                 if (clip == nullptr)
                 {
-                    unreadableSamples.addIfNotAlreadyThere (file.getFileName());
-                    continue;
+                    clip = tracks[lane]->insertWaveClip (juce::String (info.name) + " " + juce::String (step + 1),
+                                                         file, { time, {} }, false);
+
+                    if (clip == nullptr)
+                    {
+                        unreadableSamples.addIfNotAlreadyThere (file.getFileName());
+                        continue;
+                    }
+
+                    clip->setUsesProxy (false);
+                }
+                else if (clip->getPosition().time != time)
+                {
+                    clip->setPosition ({ time, {} });
                 }
 
-                clip->setUsesProxy (false);
+                clip->setGainDB (juce::Decibels::gainToDecibels (static_cast<float> (s.velocity) / 127.0f));
             }
-            else if (clip->getPosition().time != time)
-            {
-                clip->setPosition ({ time, {} });
-            }
-
-            clip->setGainDB (juce::Decibels::gainToDecibels (static_cast<float> (s.velocity) / 127.0f));
         }
     }
+
+    const auto notes = getPlayableNotes (melody, melody.bars * patternTicks);
+    const auto melodySample = samples[BeatProject::melodyChannel];
+
+    if (! notes.empty() && melodySample != juce::File() && ! isReadable (melodySample))
+        unreadableSamples.addIfNotAlreadyThere (melodySample.getFileName());
+
+    tracks[BeatProject::melodyChannel]->setName (BeatProject::melodyChannelName);
+    updateMelodyClip (notes, loopEnd);
 
     // Builds the playback graph and opens the samples now. Otherwise that would happen
     // when Play is pressed, and the first hit would be cut short. Does nothing in an

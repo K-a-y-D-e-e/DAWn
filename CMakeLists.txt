@@ -39,6 +39,7 @@ target_sources(AIDrivenDAW PRIVATE
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
     src/BeatExporter.cpp
+    src/PianoRollComponent.cpp
     src/StudioLookAndFeel.cpp)
 
 target_compile_definitions(AIDrivenDAW PRIVATE

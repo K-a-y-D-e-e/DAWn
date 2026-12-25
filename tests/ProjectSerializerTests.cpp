@@ -68,6 +68,17 @@ public:
             expect (loaded.channels[2].sample == kick);
         }
 
+        beginTest ("A project from before the piano roll opens without a melody");
+        {
+            auto json = juce::JSON::parse (ProjectSerializer::toJson (original, projectFile));
+            json.getDynamicObject()->removeProperty ("melody");
+            json["channels"].getArray()->removeLast();
+
+            BeatProject loaded;
+            expectOk (ProjectSerializer::fromJson (juce::JSON::toString (json), projectFile, loaded));
+            expect (loaded.melody == Melody());
+        }
+
         beginTest ("Invalid files are rejected and change nothing");
         {
             const auto valid = ProjectSerializer::toJson (original, projectFile);
@@ -83,6 +94,10 @@ public:
                 { "\"muted\": true", "\"muted\": 1" },
                 { "\"id\": \"snare\"", "\"id\": \"kick\"" },
                 { "\"id\": \"snare\"", "\"id\": \"cowbell\"" },
+                { "\"bars\": 4", "\"bars\": 9" },
+                { "\"duration_ticks\": 960", "\"duration_ticks\": 0" },
+                { "\"note\": 127", "\"note\": 128" },
+                { "\"start_tick\": 15359", "\"start_tick\": -1" },
                 { "\"swing_percent\": 58.0", "\"swing_percent\": 90" }
             };
 
@@ -112,6 +127,9 @@ private:
         p.pattern.setStep (0, 0, { true, 120, 0 });
         p.pattern.setStep (1, 4, { true, 90, -17 });
         p.pattern.setStep (3, 15, { true, 1, 239 });
+        p.melody.bars = 4;
+        p.melody.notes = { { 0, 960, 36, 100 }, { 15359, 1, 127, 1 } };
+        p.channels[BeatProject::melodyChannel] = { kick, -3.0, 0.5, false, false };
         p.channels[0] = { kick, -7.5, -0.25, true, false };
         p.channels[1] = { missing, 6.0, 1.0, false, true };
         return p;
@@ -123,6 +141,8 @@ private:
     {
         expectEquals (a.tempoBpm, b.tempoBpm);
         expectEquals (PatternSerializer::toJson (a.pattern), PatternSerializer::toJson (b.pattern));
+
+        expect (a.melody == b.melody);
 
         for (size_t i = 0; i < a.channels.size(); ++i)
         {
