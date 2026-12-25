@@ -1,12 +1,20 @@
 #include <JuceHeader.h>
 
-int main()
+/** Runs all tests, or only those whose name is given. */
+int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI juce;   // Tracktion needs a message thread
 
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
-    runner.runTestsInCategory ("AIDrivenDAW");
+
+    juce::Array<juce::UnitTest*> tests;
+
+    for (auto* test : juce::UnitTest::getTestsInCategory ("AIDrivenDAW"))
+        if (argc < 2 || test->getName() == argv[1])
+            tests.add (test);
+
+    runner.runTests (tests);
 
     int numFailures = 0, numPasses = 0;
 

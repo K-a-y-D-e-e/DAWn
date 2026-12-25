@@ -16,7 +16,33 @@ struct ChannelSettings
     bool soloed = false;
 };
 
-/** A whole beat as it is saved to disk. Plain data, for the message thread only. */
+/** A named pattern: what the Channel Rack and Piano Roll edit, and the playlist arranges. */
+struct BeatPattern
+{
+    juce::String name { "Pattern 1" };
+    DrumPattern drums;
+    Melody melody;
+
+    /** One loop: the melody's length, with the drums repeated underneath. */
+    int getLengthTicks() const    { return melody.bars * drums.getLengthTicks(); }
+};
+
+/** One placement of a pattern in the song. It refers to the pattern, so edits to the
+    pattern are heard wherever it is placed.
+*/
+struct PlaylistClip
+{
+    static constexpr int ticksPerBar = 3840;                // 4/4 at PPQ 960
+    static constexpr int numTracks = 8, maxBars = 256;      // the size of the playlist
+
+    int pattern = 0;     // an index into BeatProject::patterns
+    int track = 0;       // for a tidy layout only; every track plays
+    int startBar = 0;
+
+    bool operator== (const PlaylistClip&) const = default;
+};
+
+/** A whole song as it is saved to disk. Plain data, for the message thread only. */
 struct BeatProject
 {
     static constexpr double minTempoBpm = 20.0, maxTempoBpm = 300.0;
@@ -27,13 +53,29 @@ struct BeatProject
     static constexpr auto melodyChannelId = "bass";       // used in saved files
     static constexpr auto melodyChannelName = "808 Bass";
 
-    static const char* getChannelName (const DrumPattern& pattern, int channel)
+    static constexpr int maxPatterns = 99;
+
+    static juce::String getChannelName (int channel)
     {
-        return channel == melodyChannel ? melodyChannelName : pattern.getLane (channel).name;
+        return channel == melodyChannel ? melodyChannelName : DrumPattern().getLane (channel).name;
+    }
+
+    /** Also removes its clips. The last pattern cannot be removed. */
+    void removePattern (int index)
+    {
+        if (patterns.size() < 2)
+            return;
+
+        patterns.erase (patterns.begin() + index);
+        std::erase_if (playlist, [index] (const auto& clip) { return clip.pattern == index; });
+
+        for (auto& clip : playlist)
+            if (clip.pattern > index)
+                --clip.pattern;
     }
 
     double tempoBpm = 120.0;
-    DrumPattern pattern;
-    Melody melody;
+    std::vector<BeatPattern> patterns { BeatPattern() };    // never empty
+    std::vector<PlaylistClip> playlist;
     std::array<ChannelSettings, numChannels> channels;
 };

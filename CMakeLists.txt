@@ -38,8 +38,10 @@ target_sources(AIDrivenDAW PRIVATE
     src/PatternSerializer.cpp
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
+    src/Sequence.cpp
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp
+    src/PlaylistComponent.cpp
     src/StudioLookAndFeel.cpp)
 
 target_compile_definitions(AIDrivenDAW PRIVATE
@@ -73,13 +75,16 @@ target_sources(AIDrivenDAWTests PRIVATE
     tests/TestMain.cpp
     tests/ExportTests.cpp
     tests/PianoRollTests.cpp
+    tests/PlaylistTests.cpp
     tests/PlaybackTests.cpp
     tests/ProjectSerializerTests.cpp
     src/PatternSerializer.cpp
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
+    src/Sequence.cpp
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp
+    src/PlaylistComponent.cpp
     src/StudioLookAndFeel.cpp)
 
 target_include_directories(AIDrivenDAWTests PRIVATE src)

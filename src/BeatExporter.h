@@ -5,7 +5,9 @@
 
 struct ExportOptions
 {
-    int repeats = 4;                // how many times the pattern plays
+    bool wholeSong = false;         // the playlist, instead of one pattern
+    int patternIndex = 0;
+    int repeats = 4;                // how many times the pattern plays; a song plays once
     double sampleRate = 48000.0;
     bool letTailsRingOut = true;    // false cuts at the bar line, for a file that loops
     bool includeStems = false;      // one extra file for each audible channel
@@ -44,7 +46,7 @@ public:
     float getProgress() const;
 
     /** The stem files that an export of this beat writes besides the master. */
-    static juce::Array<juce::File> getStemFiles (const BeatProject&, const juce::File& masterFile);
+    static juce::Array<juce::File> getStemFiles (const BeatProject&, const juce::File& masterFile, const ExportOptions&);
 
 private:
     struct Job

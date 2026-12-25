@@ -15,7 +15,7 @@ public:
     static constexpr int preferredHeight = 130;
     static constexpr double maxSwingPercent = 75.0;
 
-    explicit StepEditorComponent (DrumPattern& patternToEdit)  : pattern (patternToEdit)
+    explicit StepEditorComponent (DrumPattern& patternToEdit)  : pattern (&patternToEdit)
     {
         for (auto* button : { &velocityButton, &timingButton })
         {
@@ -44,7 +44,7 @@ public:
         swing.updateText();
         swing.onValueChange = [this]
         {
-            pattern.setSwingPercent (swing.getValue());
+            pattern->setSwingPercent (swing.getValue());
             changed();
         };
         addAndMakeVisible (swing);
@@ -62,11 +62,18 @@ public:
         refresh();
     }
 
-    /** Called after an edit has been written to the pattern. */
+    /** Called after an edit has been written to the pattern-> */
     std::function<void()> onChange;
 
     /** Gives the horizontal bounds of a step's pad, in this component's coordinates. */
     std::function<juce::Range<int> (int step)> getStepColumn;
+
+    /** Edits another pattern from now on. It must outlive its use here. */
+    void setPattern (DrumPattern& patternToEdit)
+    {
+        pattern = &patternToEdit;
+        refresh();
+    }
 
     void setLane (int newLane)
     {
@@ -78,19 +85,19 @@ public:
     void refresh()
     {
         const bool editsTiming = timingButton.getToggleState();
-        const auto& info = pattern.getLane (lane);
+        const auto& info = pattern->getLane (lane);
 
-        swing.setValue (pattern.getSwingPercent(), juce::dontSendNotification);
+        swing.setValue (pattern->getSwingPercent(), juce::dontSendNotification);
 
         for (int step = 0; step < DrumPattern::numSteps; ++step)
         {
-            const auto& s = pattern.getStep (lane, step);
+            const auto& s = pattern->getStep (lane, step);
             auto& slider = sliderAt (step);
 
             if (editsTiming)
             {
                 // A step can move by less than one step. The middle of the travel is the most precise.
-                const double limit = pattern.getStepLengthTicks() - 1;
+                const double limit = pattern->getStepLengthTicks() - 1;
                 slider.setNormalisableRange ({ -limit, limit, 1.0, 0.5, true });
                 slider.setDoubleClickReturnValue (true, 0.0);
                 slider.textFromValueFunction = [] (double ticks)
@@ -120,7 +127,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        Studio::drawPanel (g, getLocalBounds(), "STEP EDITOR: " + juce::String (pattern.getLane (lane).name).toUpperCase());
+        Studio::drawPanel (g, getLocalBounds(), "STEP EDITOR: " + juce::String (pattern->getLane (lane).name).toUpperCase());
 
         g.setColour (Studio::Colours::textMuted);
         g.setFont (Studio::Fonts::small());
@@ -162,9 +169,9 @@ private:
         const int value = juce::roundToInt (sliderAt (step).getValue());
 
         if (timingButton.getToggleState())
-            pattern.setMicroOffsetTicks (lane, step, value);
+            pattern->setMicroOffsetTicks (lane, step, value);
         else
-            pattern.setVelocity (lane, step, value);
+            pattern->setVelocity (lane, step, value);
 
         changed();
     }
@@ -177,7 +184,7 @@ private:
 
     juce::Slider& sliderAt (int step)    { return sliders[static_cast<size_t> (step)]; }
 
-    DrumPattern& pattern;
+    DrumPattern* pattern;
     int lane = 0;
     juce::TextButton velocityButton { "Velocity" }, timingButton { "Timing" };
     juce::Label swingLabel;

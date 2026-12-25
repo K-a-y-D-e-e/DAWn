@@ -37,6 +37,8 @@ Implemented in Milestone 2:
 Implemented from Milestone 3:
 
 - Piano roll for an 808 or bass channel: draw, move, resize and delete notes, and set velocities
+- Up to 99 named patterns, arranged into a song of up to 256 bars in the playlist. Clips refer to their pattern, so later edits to the pattern are heard everywhere it is placed
+- Play and export either the selected pattern or the whole song
 - Loops of 1 to 8 bars, with the drum pattern repeating under the melody
 - A built-in sine bass, or any WAV played at the pitch of each note
 - 24-bit stereo WAV export at 44.1, 48 or 96 kHz, with optional stems for each channel
@@ -45,7 +47,8 @@ An export matches what is heard, including the 3 dB that Tracktion's default mas
 
 ### Known Limitations
 
-- The piano roll has one channel, and no undo, multiple selection or pitch glides yet.
+- The piano roll has one channel. There is no undo, multiple selection or pitch glides yet.
+- Playlist clips play their whole pattern. They cannot be trimmed.
 - Saved beats refer to sample files on disk and do not contain them.
 - Negative offsets before time zero are clamped.
 - Sample tails are not yet choked.
@@ -68,7 +71,6 @@ In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`)
 
 ## Planned Features
 
-- Playlist arrangement
 - Mixer and routing
 - VST3 instrument and effect hosting
 - Local Python AI Beat Co-Producer

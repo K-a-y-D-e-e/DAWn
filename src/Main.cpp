@@ -2,6 +2,7 @@
 #include "ChannelRackComponent.h"
 #include "ExportOptionsComponent.h"
 #include "PianoRollComponent.h"
+#include "PlaylistComponent.h"
 #include "StepEditorComponent.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
@@ -44,13 +45,14 @@ namespace
         /** Null if the Edit could not be created. */
         te::Edit* getEdit() const                       { return edit.get(); }
 
-        void startTransport()
+        void startTransport (int tick)
         {
             JUCE_ASSERT_MESSAGE_THREAD
 
             if (edit != nullptr)
             {
-                edit->getTransport().setPosition (te::TimePosition());
+                edit->getTransport().setPosition (edit->tempoSequence.toTime (te::BeatPosition::fromBeats (
+                    static_cast<double> (tick) / PatternPlayback::ticksPerQuarterNote)));
                 edit->getTransport().play (false);
             }
         }
@@ -90,8 +92,8 @@ namespace
     {
     public:
         explicit MainComponent (EngineHost& host)
-            : engineHost (host), channelRack (pattern, melody), stepEditor (pattern), pianoRoll (melody),
-              exporter (host.getEngine())
+            : engineHost (host), channelRack (getPattern()), stepEditor (getPattern().drums), pianoRoll (getPattern()),
+              playlist (project), exporter (host.getEngine())
         {
             if (auto* edit = host.getEdit())
                 playback = std::make_unique<PatternPlayback> (*edit);
@@ -107,13 +109,22 @@ namespace
 
             stepEditor.getStepColumn = [this] (int step) { return channelRack.getStepColumn (step); };
             stepEditor.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
-            pianoRoll.setBarLength (pattern.getLengthTicks());
-            pianoRoll.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
+            pianoRoll.onChange = [this] { channelRack.refresh(); playlist.refresh(); playbackIsStale = true; };
             pianoRoll.onAudition = [this] (int note, int velocity) { if (playback) playback->audition (note, velocity); };
             pianoRoll.onAuditionEnd = [this] { if (playback) playback->stopAudition(); };
-            channelRack.onPatternChange = [this] { playbackIsStale = true; };
+            channelRack.onPatternChange = [this] { playlist.refresh(); playbackIsStale = true; };
 
-            playButton.onClick = [this] { updatePlayback(); engineHost.startTransport(); };
+            playlist.onChange = [this]
+            {
+                if (! isPlaying())
+                    setSongMode (true);   // so that Play plays what was just edited
+
+                playbackIsStale = true;
+            };
+            playlist.onOpenPattern = [this] (int index) { showPattern (index); showView (View::pianoRoll); };
+            playlist.onStartBarChange = [this] { setSongMode (true); if (isPlaying()) play(); };
+
+            playButton.onClick = [this] { play(); };
             stopButton.onClick = [this] { engineHost.stopTransport(); };
 
             titleLabel.setText ("AI DRIVEN DAW", juce::dontSendNotification);
@@ -139,20 +150,53 @@ namespace
             nudgeUp.setTooltip ("Increase tempo by 1 BPM");
             nudgeUp.onClick = [this] { tempo.setValue (tempo.getValue() + 1.0); };
 
+            const auto setUpChoice = [] (juce::TextButton& button, int group, const juce::String& tooltip, std::function<void()> onClick)
+            {
+                button.setClickingTogglesState (true);
+                button.setRadioGroupId (group);
+                button.setTooltip (tooltip);
+                button.onClick = [&button, onClick = std::move (onClick)] { if (button.getToggleState()) onClick(); };
+            };
+
+            setUpChoice (patternModeButton, 1, "Play loops the selected pattern", [this] { setSongMode (false); });
+            setUpChoice (songModeButton, 1, "Play plays the playlist", [this] { setSongMode (true); });
+            patternModeButton.setToggleState (true, juce::dontSendNotification);
+
+            setUpChoice (pianoRollButton, 2, "Edit the steps and notes of the selected pattern", [this] { showView (View::pianoRoll); });
+            setUpChoice (playlistButton, 2, "Arrange patterns into a song", [this] { showView (View::playlist); });
+
+            patternSelector.setEditableText (true);
+            patternSelector.setTitle ("Pattern");
+            patternSelector.setTooltip ("The pattern being edited. Type to rename it.");
+            patternSelector.onChange = [this] { patternSelectorChanged(); };
+            addPatternButton.setTooltip ("Add an empty pattern");
+            addPatternButton.setTitle ("Add pattern");
+            addPatternButton.onClick = [this] { addPattern ({}); };
+            copyPatternButton.setTooltip ("Add a copy of this pattern");
+            copyPatternButton.onClick = [this] { addPattern (getPattern()); };
+            deletePatternButton.setTooltip ("Delete this pattern, and remove it from the playlist");
+            deletePatternButton.onClick = [this] { deletePatternClicked(); };
+
             engineBadge.setReady (playback != nullptr);
             statusLabel.setFont (Studio::Fonts::body());
 
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
+                     &patternModeButton, &songModeButton, &pianoRollButton, &playlistButton,
                      &engineBadge, &channelRack, &splitter, &stepEditor, &pianoRoll, &statusLabel,
+                     &patternSelector, &addPatternButton, &copyPatternButton, &deletePatternButton,
                      &exportButton, &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
+
+            addChildComponent (playlist);
+            showView (View::pianoRoll);
+            showPattern (0);
 
             splitter.setTitle ("Resize Channel Rack");
 
             showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
 
-            // Workspace: Channel Rack, splitter, then the step editor and piano roll together.
+            // Workspace: Channel Rack, splitter, then either the step editor and piano roll or the playlist.
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
@@ -227,7 +271,19 @@ namespace
             header.removeFromLeft (M::gap);
             nudgeUp.setBounds (centred (24));
 
-            engineBadge.setBounds (header.removeFromRight (132).withSizeKeepingCentre (132, 24));
+            nextSection (separators[2]);
+            patternModeButton.setBounds (centred (54));
+            header.removeFromLeft (2);
+            songModeButton.setBounds (centred (54));
+
+            nextSection (separators[3]);
+            pianoRollButton.setBounds (centred (80));
+            header.removeFromLeft (2);
+            playlistButton.setBounds (centred (80));
+
+            // Only the light of the badge fits in a narrow window.
+            const int badgeWidth = getWidth() >= 1100 ? 132 : 28;
+            engineBadge.setBounds (header.removeFromRight (badgeWidth).withSizeKeepingCentre (badgeWidth, 24));
 
             statusLabel.setBounds (area.removeFromBottom (M::statusHeight).reduced (M::padding, 0));
 
@@ -236,11 +292,21 @@ namespace
                                         true, true);
 
             area.setTop (splitter.getBottom());
+            playlist.setBounds (area);
             stepEditor.setBounds (area.removeFromTop (StepEditorComponent::preferredHeight));   // follows the pad columns
             pianoRoll.setBounds (area);
 
-            // Pattern actions live in the Channel Rack header.
+            // Pattern and file actions live in the Channel Rack header.
             auto actions = channelRack.getBounds().removeFromTop (M::panelHeaderHeight).reduced (M::gap, 3);
+            auto patternActions = actions.withTrimmedLeft (116);
+            patternSelector.setBounds (patternActions.removeFromLeft (180));
+
+            for (auto* button : { &addPatternButton, &copyPatternButton, &deletePatternButton })
+            {
+                patternActions.removeFromLeft (M::gap);
+                button->setBounds (patternActions.removeFromLeft (button == &addPatternButton ? 26 : 56));
+            }
+
             saveButton.setBounds (actions.removeFromRight (96));
             actions.removeFromRight (M::gap);
             loadButton.setBounds (actions.removeFromRight (96));
@@ -262,18 +328,156 @@ namespace
             if (playbackIsStale)
                 updatePlayback();
 
-            const bool isPlaying = edit->getTransport().isPlaying();
-            playButton.setToggleState (isPlaying, juce::dontSendNotification);
+            playButton.setToggleState (isPlaying(), juce::dontSendNotification);
+
+            const int tick = isPlaying() ? playback->getPlayingTick (sequenceLength) : -1;
+            const int patternTick = songMode ? getTickInPattern (tick) : tick;
+            const auto& pattern = getPattern();
 
             for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
-                channelRack.setPlayheadStep (lane, isPlaying ? playback->getPlayingStep (pattern, lane) : -1);
+                channelRack.setPlayheadStep (lane, patternTick < 0 ? -1 : getStepAtTick (pattern.drums, lane, patternTick % pattern.drums.getLengthTicks()));
 
-            pianoRoll.setPlayheadTick (isPlaying ? playback->getPlayingTick (pattern, melody) : -1);
+            pianoRoll.setPlayheadTick (patternTick);
+            playlist.setPlayheadTick (songMode ? tick : -1);
         }
 
+        //==============================================================================
+        enum class View { pianoRoll, playlist };
+
+        BeatPattern& getPattern()                 { return project.patterns[static_cast<size_t> (currentPattern)]; }
+
+        bool isPlaying() const
+        {
+            auto* edit = engineHost.getEdit();
+            return edit != nullptr && edit->getTransport().isPlaying();
+        }
+
+        /** Where the selected pattern is while the song is at a tick, or -1 if it is not playing then. */
+        int getTickInPattern (int songTick) const
+        {
+            if (songTick >= 0)
+            {
+                const int length = project.patterns[static_cast<size_t> (currentPattern)].getLengthTicks();
+
+                for (const auto& clip : project.playlist)
+                    if (const int tick = songTick - clip.startBar * PlaylistClip::ticksPerBar;
+                        clip.pattern == currentPattern && tick >= 0 && tick < length)
+                        return tick;
+            }
+
+            return -1;
+        }
+
+        void play()
+        {
+            updatePlayback();
+            const int start = playlist.getStartBar() * PlaylistClip::ticksPerBar;
+            engineHost.startTransport (songMode && start < sequenceLength ? start : 0);
+        }
+
+        /** Chooses whether Play loops the selected pattern or plays the playlist. */
+        void setSongMode (bool shouldPlaySong)
+        {
+            if (songMode == shouldPlaySong)
+                return;
+
+            songMode = shouldPlaySong;
+            (songMode ? songModeButton : patternModeButton).setToggleState (true, juce::dontSendNotification);
+            exportOptions.wholeSong = songMode;
+            playbackIsStale = true;
+
+            if (isPlaying())
+                play();   // the old position means nothing on the new timeline
+        }
+
+        void showView (View view)
+        {
+            (view == View::playlist ? playlistButton : pianoRollButton).setToggleState (true, juce::dontSendNotification);
+            stepEditor.setVisible (view == View::pianoRoll);
+            pianoRoll.setVisible (view == View::pianoRoll);
+            playlist.setVisible (view == View::playlist);
+        }
+
+        /** Selects the pattern to edit. Call it after every change to the list of patterns,
+            because the editors refer to a pattern in it.
+        */
+        void showPattern (int index)
+        {
+            currentPattern = index;
+            channelRack.setPattern (getPattern());
+            stepEditor.setPattern (getPattern().drums);
+            pianoRoll.setPattern (getPattern());
+            playlist.setCurrentPattern (index);
+            playlist.refresh();
+
+            patternSelector.clear (juce::dontSendNotification);
+
+            for (int i = 0; i < static_cast<int> (project.patterns.size()); ++i)
+                patternSelector.addItem (project.patterns[static_cast<size_t> (i)].name, i + 1);
+
+            patternSelector.setSelectedId (index + 1, juce::dontSendNotification);
+            addPatternButton.setEnabled (project.patterns.size() < BeatProject::maxPatterns);
+            copyPatternButton.setEnabled (addPatternButton.isEnabled());
+            deletePatternButton.setEnabled (project.patterns.size() > 1);
+            playbackIsStale = true;
+        }
+
+        void patternSelectorChanged()
+        {
+            const int index = patternSelector.getSelectedItemIndex();
+            const auto name = patternSelector.getText().trim();
+
+            if (index >= 0)
+            {
+                showPattern (index);
+                return;
+            }
+
+            // Text that is not in the list is a new name.
+            if (name.isNotEmpty())
+                getPattern().name = name;
+
+            showPattern (currentPattern);
+        }
+
+        void addPattern (BeatPattern pattern)
+        {
+            // The next name that is free.
+            for (size_t number = project.patterns.size() + 1;; ++number)
+            {
+                pattern.name = "Pattern " + juce::String (number);
+
+                if (std::none_of (project.patterns.begin(), project.patterns.end(), [&pattern] (const auto& p) { return p.name == pattern.name; }))
+                    break;
+            }
+
+            project.patterns.push_back (std::move (pattern));
+            showPattern (static_cast<int> (project.patterns.size()) - 1);
+        }
+
+        void deletePatternClicked()
+        {
+            question = juce::AlertWindow::showScopedAsync (
+                juce::MessageBoxOptions()
+                    .withIconType (juce::MessageBoxIconType::WarningIcon)
+                    .withTitle ("Delete pattern?")
+                    .withMessage ("This deletes " + getPattern().name + " and removes it from the playlist. It cannot be undone.")
+                    .withButton ("Delete", 1)
+                    .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
+                    .withAssociatedComponent (this),
+                [this] (int button) { if (button == 1) deletePattern(); });
+        }
+
+        void deletePattern()
+        {
+            project.removePattern (currentPattern);
+            showPattern (juce::jmin (currentPattern, static_cast<int> (project.patterns.size()) - 1));
+        }
+
+        //==============================================================================
         void chooseSample (int lane)
         {
-            openChooser ("Load " + juce::String (BeatProject::getChannelName (pattern, lane)) + " Sample",
+            openChooser ("Load " + juce::String (BeatProject::getChannelName (lane)) + " Sample",
                          juce::FileBrowserComponent::openMode
                              | juce::FileBrowserComponent::canSelectFiles,
                          [this, lane] (const juce::File& file)
@@ -307,7 +511,9 @@ namespace
             if (playback == nullptr)
                 return;
 
-            const auto result = playback->update (pattern, melody);
+            const auto sequence = songMode ? Sequence::fromSong (project) : Sequence::fromPattern (getPattern());
+            sequenceLength = sequence.lengthTicks;
+            const auto result = playback->update (sequence);
 
             // Reported once, not again for every edit that leaves it unresolved.
             if (result.message != lastPlaybackMessage)
@@ -360,8 +566,8 @@ namespace
                              | juce::FileBrowserComponent::canSelectFiles,
                          [this] (const juce::File& file)
                          {
-                             auto project = getProject();   // what an older, pattern-only file leaves unchanged
-                             const auto result = ProjectSerializer::loadFromFile (file, project);
+                             auto loaded = getProject();   // what an older, pattern-only file leaves unchanged
+                             const auto result = ProjectSerializer::loadFromFile (file, loaded, currentPattern);
 
                              if (result.failed())
                              {
@@ -369,7 +575,7 @@ namespace
                                  return;
                              }
 
-                             const auto missing = setProject (project);
+                             const auto missing = setProject (loaded);
                              showProjectName (file);
 
                              showStatus (missing.isEmpty() ? "Opened " + file.getFileName()
@@ -381,28 +587,26 @@ namespace
 
         BeatProject getProject() const
         {
-            BeatProject project;
-            project.tempoBpm = tempo.getValue();
-            project.pattern = pattern;
-            project.melody = melody;
+            auto result = project;
+            result.tempoBpm = tempo.getValue();
 
             for (int lane = 0; lane < BeatProject::numChannels; ++lane)
-                project.channels[static_cast<size_t> (lane)] = channelRack.getSettings (lane);
+                result.channels[static_cast<size_t> (lane)] = channelRack.getSettings (lane);
 
-            return project;
+            return result;
         }
 
         /** Returns the names of the samples that could not be read. */
-        juce::StringArray setProject (const BeatProject& project)
+        juce::StringArray setProject (const BeatProject& newProject)
         {
             juce::StringArray missing;
 
-            pattern = project.pattern;
-            melody = project.melody;
-            channelRack.refresh();
-            stepEditor.refresh();
-            pianoRoll.setBarLength (pattern.getLengthTicks());
-            pianoRoll.refresh();
+            const bool keepsPattern = currentPattern < static_cast<int> (newProject.patterns.size())
+                                        && project.patterns.size() == newProject.patterns.size();
+            project = newProject;
+            showPattern (keepsPattern ? currentPattern : 0);
+            playlist.setStartBar (0);
+            setSongMode (! project.playlist.empty());
             tempo.setValue (project.tempoBpm);
 
             for (int lane = 0; lane < BeatProject::numChannels; ++lane)
@@ -432,9 +636,11 @@ namespace
                 return;
             }
 
-            auto content = std::make_unique<ExportOptionsComponent> (exportOptions, [this] (const ExportOptions& options)
+            auto content = std::make_unique<ExportOptionsComponent> (exportOptions, getPattern().name, ! project.playlist.empty(),
+                                                                     [this] (const ExportOptions& options)
             {
                 exportOptions = options;
+                exportOptions.patternIndex = currentPattern;
                 chooseExportFile();
             });
 
@@ -461,7 +667,7 @@ namespace
                                  existing.add (file.getFileName());
 
                              if (exportOptions.includeStems)
-                                 for (const auto& stem : BeatExporter::getStemFiles (getProject(), file))
+                                 for (const auto& stem : BeatExporter::getStemFiles (getProject(), file, exportOptions))
                                      if (stem.exists())
                                          existing.add (stem.getFileName());
 
@@ -471,7 +677,7 @@ namespace
                                  return;
                              }
 
-                             overwriteQuestion = juce::AlertWindow::showScopedAsync (
+                             question = juce::AlertWindow::showScopedAsync (
                                  juce::MessageBoxOptions()
                                      .withIconType (juce::MessageBoxIconType::WarningIcon)
                                      .withTitle ("Replace files?")
@@ -552,14 +758,20 @@ namespace
         }
 
         EngineHost& engineHost;
-        DrumPattern pattern;
-        Melody melody;
+        BeatProject project;                // its tempo and channels are only set in the copy from getProject()
+        int currentPattern = 0;
+        bool songMode = false;
+        int sequenceLength = 0;             // of what plays now
         std::unique_ptr<PatternPlayback> playback;
         bool playbackIsStale = true;        // the timer updates it, which limits the rate while dragging
         juce::String lastPlaybackMessage;
         static constexpr auto exportText = "Export WAV...";
         juce::TextButton exportButton { exportText };
         juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
+        juce::TextButton patternModeButton { "Pattern" }, songModeButton { "Song" };
+        juce::TextButton pianoRollButton { "Piano Roll" }, playlistButton { "Playlist" };
+        juce::ComboBox patternSelector;
+        juce::TextButton addPatternButton { "+" }, copyPatternButton { "Copy" }, deletePatternButton { "Delete" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
         IconButton playButton { "Play", Studio::Icon::play }, stopButton { "Stop", Studio::Icon::stop };
         BpmReadout tempo;
@@ -567,16 +779,17 @@ namespace
         juce::Label statusLabel;
         std::unique_ptr<juce::FileChooser> chooser;
 
-        std::array<int, 2> separators {};
+        std::array<int, 4> separators {};
         juce::TooltipWindow tooltips { this };
         juce::Label titleLabel, projectLabel;
         ChannelRackComponent channelRack;
         StepEditorComponent stepEditor;
         PianoRollComponent pianoRoll;
+        PlaylistComponent playlist;
 
         BeatExporter exporter;
         ExportOptions exportOptions;
-        juce::ScopedMessageBox overwriteQuestion;
+        juce::ScopedMessageBox question;
         juce::StretchableLayoutManager workspace;
         juce::StretchableLayoutResizerBar splitter { &workspace, 1, false };
 
