@@ -14,14 +14,13 @@ The app starts the service when it is needed, and stops it when the app closes. 
 ai_backend\.venv\Scripts\python -m ai_backend
 ```
 
-## Engines
+## What it understands
 
-- **Built-in** works offline and is free. It knows ten genres (trap, drill, boom bap, lo-fi, house, afrobeats, R&B, reggaeton, drum & bass and phonk), and understands tempo ("142 BPM"), key ("F# minor"), moods such as dark, sad or happy, and words such as minimal, busy, loop, "no hats" and "drums only". It ignores everything else.
-- **Claude** understands free text. It needs an account with Anthropic, and each beat costs a small amount. The prompt is sent to Anthropic, which keeps requests for up to 30 days. To sign in, use `ant auth login` or set `ANTHROPIC_API_KEY` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)). Never put the key in this repository.
+It works offline and is free. It knows ten genres (trap, drill, boom bap, lo-fi, house, afrobeats, R&B, reggaeton, drum & bass and phonk), and understands tempo ("142 BPM"), key ("F# minor"), moods such as dark, sad or happy, and words such as minimal, busy, loop, "no hats" and "drums only". It ignores everything else.
 
-`AI_DAW_CLAUDE_MODEL` selects another Claude model than `claude-opus-5-6`.
+It follows rules and some randomness. It is not a trained AI model.
 
-Claude is told to write original parts, and to use only the general style if a prompt names a song or an artist. No tool can promise that a short groove or bass line does not resemble an existing one, so listen before you release.
+No tool can promise that a short groove or bass line does not resemble an existing one, so listen before you release.
 
 ## Reference tracks
 
@@ -35,7 +34,7 @@ Drums are found more reliably if the instruments are separated first. For that, 
 
 ## Structure
 
-A planner (`builtin_planner.py` or `claude_planner.py`) decides which hits and notes to play. `render.py` checks the plan and humanizes it. `analysis.py` analyzes reference tracks. The API is described in [SPEC.md](../SPEC.md).
+A planner (`builtin_planner.py`) decides which hits and notes to play. `render.py` checks the plan and humanizes it. `analysis.py` analyzes reference tracks. The API is described in [SPEC.md](../SPEC.md).
 
 ## Tests
 
@@ -44,5 +43,3 @@ ai_backend\.venv\Scripts\pip install -r ai_backend\requirements-dev.txt
 cd ai_backend
 .venv\Scripts\python -m pytest
 ```
-
-The tests never contact Anthropic.

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import builtin_planner, claude_planner
+from . import builtin_planner
 from .errors import BackendError
 from .models import MAX_SEED, Analysis, AnalysisRequest, Beat, BeatRequest, EngineStatus, Health
 from .render import render_beat
@@ -76,11 +76,9 @@ def create_app() -> FastAPI:
 
     @app.get("/v1/health")
     def health() -> Health:
-        problem = claude_planner.find_problem()
         return Health(
             engines=[
                 EngineStatus(id="builtin", available=True, message="Works offline"),
-                EngineStatus(id="claude", available=problem is None, message=problem or "Ready"),
             ]
         )
 
@@ -88,8 +86,7 @@ def create_app() -> FastAPI:
     @app.post("/v1/beats")
     def create_beat(request: BeatRequest) -> Beat:
         seed = secrets.randbelow(MAX_SEED + 1) if request.seed is None else request.seed
-        planner = claude_planner if request.engine == "claude" else builtin_planner
-        return render_beat(planner.plan_beat(request.prompt, seed), request.engine, seed)
+        return render_beat(builtin_planner.plan_beat(request.prompt, seed), request.engine, seed)
 
     @app.post("/v1/analyses")
     def create_analysis(request: AnalysisRequest) -> Analysis:

@@ -16,7 +16,7 @@ MAX_SEED = 2**31 - 1
 # A pitch_bend value of 8192 is this many semitones up.
 BEND_RANGE_SEMITONES = 12
 
-Engine = Literal["builtin", "claude"]
+Engine = Literal["builtin"]
 LaneId = Literal["kick", "snare", "closed_hat", "open_hat"]
 Mode = Literal["major", "minor", "dorian", "phrygian"]
 Root = Literal["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]

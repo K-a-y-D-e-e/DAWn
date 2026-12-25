@@ -51,8 +51,7 @@ private:
     juce::uint32 startTime = 0;
 
     juce::TextEditor prompt;
-    juce::ComboBox engine;
-    juce::Label engineLabel, message, beatName, beatDetails, referenceTitle, referenceDetails;
+    juce::Label message, beatName, beatDetails, referenceTitle, referenceDetails;
     juce::TextButton generateButton { "Create Beat" }, previewButton { "Listen" };
     juce::TextButton analyzeButton { "Choose a Track..." }, useReferenceButton { "Use in Description" }, addGrooveButton { "Add Groove" };
     juce::TextButton replaceButton { "Replace My Beat" }, addButton { "Add to My Beat" };

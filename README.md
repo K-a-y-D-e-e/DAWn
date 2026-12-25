@@ -51,7 +51,7 @@ Implemented from Milestone 4:
 
 - Co-Producer panel: describe a beat, listen to it with your own samples and mixer, then replace your patterns with it or add it after your song. Everything it makes can be edited
 - Analysis of a reference track: tempo, key, chords and the typical drum bar. Use them in the description of a beat, or add the drum bar as a pattern
-- A built-in engine that is free and works offline, or Claude with your own Anthropic account
+- It is free and works offline. It follows genre rules, and is not a trained AI model yet
 
 The co-producer needs a one-time setup: install Python 3.11, then run `ai_backend/setup.bat`. After that the app starts and stops the service by itself. See [ai_backend/README.md](ai_backend/README.md).
 
@@ -111,7 +111,7 @@ Responsibilities:
 
 Located in `ai_backend/`.
 
-A local FastAPI service. It turns a text prompt into an editable beat, either offline or with Claude. See [ai_backend/README.md](ai_backend/README.md).
+A local FastAPI service. It turns a text prompt into an editable beat, offline and for free. See [ai_backend/README.md](ai_backend/README.md).
 
 It also analyzes reference tracks:
 

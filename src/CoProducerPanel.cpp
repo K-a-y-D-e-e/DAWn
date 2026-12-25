@@ -5,8 +5,6 @@ namespace M = Studio::Metrics;
 
 namespace
 {
-    // In the order of the combo box, whose ids start at 1.
-    constexpr const char* engineIds[] { "builtin", "claude" };
     constexpr int maxPromptLength = 2000;    // as in SPEC.md
 }
 
@@ -18,22 +16,10 @@ CoProducerPanel::CoProducerPanel()
     prompt.setFont (Studio::Fonts::body());
     prompt.setTitle ("Description of the beat");
     prompt.setTextToShowWhenEmpty ("Describe a beat, for example: dark drill in F# minor, 142 BPM", C::textMuted);
+    prompt.setTooltip ("It knows genres, moods, tempo and key, and ignores the rest.");
     prompt.onReturnKey = [this] { if (! client.isBusy()) generate(); };
     prompt.onTextChange = [this] { updateControls(); };
     addAndMakeVisible (prompt);
-
-    engineLabel.setText ("Made by", juce::dontSendNotification);
-    engineLabel.setFont (Studio::Fonts::small());
-    engineLabel.setColour (juce::Label::textColourId, C::textMuted);
-    addAndMakeVisible (engineLabel);
-
-    engine.addItem ("Built-in (free, offline)", 1);
-    engine.addItem ("Claude (your Anthropic account)", 2);
-    engine.setSelectedId (1, juce::dontSendNotification);
-    engine.setTitle ("Made by");
-    engine.setTooltip ("The built-in co-producer knows genres, moods, tempo and key. Claude understands free text, "
-                       "but each beat costs a small amount, and the description is sent to Anthropic.");
-    addAndMakeVisible (engine);
 
     generateButton.onClick = [this] { generate(); };
     addAndMakeVisible (generateButton);
@@ -65,7 +51,7 @@ CoProducerPanel::CoProducerPanel()
     referenceDetails.setText ("Find the tempo, key, chords and drum groove of a WAV, MP3, FLAC or OGG file. It is analyzed on this computer.",
                               juce::dontSendNotification);
     analyzeButton.onClick = [this] { chooseReference(); };
-    useReferenceButton.setTooltip ("Put the tempo, key and chords into the description. The built-in co-producer follows the tempo and key, and Claude all of it.");
+    useReferenceButton.setTooltip ("Put the tempo, key and chords into the description. The co-producer follows the tempo and key.");
     useReferenceButton.onClick = [this] { useReferenceInPrompt(); };
     addGrooveButton.setTooltip ("Add the typical drum bar of the track as a new pattern");
     addGrooveButton.onClick = [this]
@@ -174,7 +160,7 @@ void CoProducerPanel::generate()
     if (text.isEmpty())
         return;
 
-    client.requestBeat (text, engineIds[engine.getSelectedItemIndex()],
+    client.requestBeat (text, "builtin",
                         [this] (const juce::Result& result, const GeneratedBeat& newBeat) { finished (result, newBeat); });
     start (generateButton, "Creating a beat");
 }
@@ -284,9 +270,6 @@ void CoProducerPanel::resized()
     area.removeFromTop (M::padding);
     auto row = area.removeFromTop (M::controlHeight);
     generateButton.setBounds (row.removeFromRight (110));
-    row.removeFromRight (M::sectionGap);
-    engineLabel.setBounds (row.removeFromLeft (52));
-    engine.setBounds (row.removeFromLeft (230));
     area.removeFromTop (M::padding);
     message.setBounds (area.removeFromTop (46));
 
