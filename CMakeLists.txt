@@ -78,7 +78,7 @@ target_sources(AIDrivenDAWTests PRIVATE
 target_include_directories(AIDrivenDAWTests PRIVATE src)
 
 target_compile_definitions(AIDrivenDAWTests PRIVATE
-    JUCE_UNIT_TESTS=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_PLUGINHOST_VST3=1
     JUCE_STRICT_REFCOUNTEDPOINTER=1
     JUCE_USE_CURL=0

@@ -4,8 +4,6 @@ namespace te = tracktion;
 
 namespace
 {
-    const juce::Identifier generatedClipProperty { "aiDawChannelRackClip" };
-
     /** The tick at which a step sounds, including swing and its micro offset.
 
         Swing is the position of each off-beat step within its pair of steps:
@@ -32,7 +30,7 @@ namespace
 
 PatternPlayback::PatternPlayback (te::Edit& e)  : edit (e)
 {
-    // The tracks exist from the start so the mixer controls work before apply().
+    // The tracks exist from the start so the mixer controls work before update().
     edit.ensureNumberOfAudioTracks (DrumPattern::numLanes);
 
     for (auto* track : te::getAudioTracks (edit))
@@ -79,13 +77,12 @@ void PatternPlayback::setLaneSoloed (int lane, bool soloed)
         track->setSolo (soloed);
 }
 
-int PatternPlayback::getPlayingStep (const DrumPattern& current, int lane) const
+int PatternPlayback::getPlayingStep (const DrumPattern& pattern, int lane) const
 {
-    const auto& pattern = applied ? *applied : current;
     const int patternTicks = DrumPattern::numSteps * pattern.getStepLengthTicks();
 
     const auto beats = edit.tempoSequence.toBeats (edit.getTransport().getPosition()).inBeats();
-    // Wrapped, because the transport only loops once a pattern has been applied.
+    // Wrapped, because the transport only loops once update() has been called.
     const int tick = static_cast<int> (beats * ticksPerQuarterNote) % patternTicks;
 
     int playing = -1;
@@ -125,19 +122,7 @@ bool PatternPlayback::isReadable (const juce::File& file) const
     return file.existsAsFile() && audio.isValid() && audio.getLength() > 0.0;
 }
 
-void PatternPlayback::removeGeneratedClips()
-{
-    for (auto* track : te::getAudioTracks (edit))
-    {
-        const auto clips = track->getClips();   // a copy, as removal changes the list
-
-        for (auto* clip : clips)
-            if (clip->state.hasProperty (generatedClipProperty))
-                clip->removeFromParent();
-    }
-}
-
-PatternPlayback::ApplyResult PatternPlayback::apply (const DrumPattern& pattern)
+PatternPlayback::UpdateResult PatternPlayback::update (const DrumPattern& pattern)
 {
     JUCE_ASSERT_MESSAGE_THREAD
 
@@ -147,84 +132,81 @@ PatternPlayback::ApplyResult PatternPlayback::apply (const DrumPattern& pattern)
     if (tracks.size() < DrumPattern::numLanes)
         return { "Tracktion Engine could not create the drum tracks.", true };
 
-    // Cleared first, so that disabled steps and emptied patterns stop sounding.
-    removeGeneratedClips();
-    applied = pattern;
-
     const auto loopEnd = tickToTime (edit, DrumPattern::numSteps * pattern.getStepLengthTicks());
     auto& transport = edit.getTransport();
     transport.setLoopRange ({ te::TimePosition(), loopEnd });
     transport.looping = true;
 
-    int numClips = 0, numActive = 0, numFailed = 0;
-    bool anySample = false;
-    juce::StringArray lanesWithoutSample;
+    juce::StringArray lanesWithoutSample, unreadableSamples;
 
     for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
     {
         const auto& info = pattern.getLane (lane);
         const auto file = samples[static_cast<size_t> (lane)];
-        const bool hasSample = file != juce::File();
-        const auto sampleLength = hasSample ? te::AudioFile (edit.engine, file).getLength() : 0.0;
+        const auto length = file.existsAsFile() ? te::AudioFile (edit.engine, file).getLength() : 0.0;
 
-        anySample = anySample || hasSample;
         tracks[lane]->setName (info.name);
 
         for (int step = 0; step < DrumPattern::numSteps; ++step)
         {
             const auto& s = pattern.getStep (lane, step);
+            auto& clip = clips[static_cast<size_t> (lane)][static_cast<size_t> (step)];
 
-            if (! s.enabled)
-                continue;
-
-            ++numActive;
-
-            if (! hasSample)
+            if (s.enabled && length <= 0.0)
             {
-                lanesWithoutSample.addIfNotAlreadyThere (info.name);
-                continue;
+                if (file == juce::File())
+                    lanesWithoutSample.addIfNotAlreadyThere (info.name);
+                else
+                    unreadableSamples.addIfNotAlreadyThere (file.getFileName());
             }
 
-            if (sampleLength <= 0.0)   // moved or damaged since it was chosen
+            // A clip is kept where possible, so that hits already sounding are not interrupted.
+            const bool isWanted = s.enabled && length > 0.0;
+
+            if (clip != nullptr && (! isWanted || clip->getOriginalFile() != file))
             {
-                ++numFailed;
-                continue;
+                clip->removeFromParent();
+                clip = nullptr;
             }
 
-            const auto start = tickToTime (edit, getStepTick (pattern, lane, step));
-            const auto clip = tracks[lane]->insertWaveClip (
-                juce::String (info.name) + " " + juce::String (step + 1), file,
-                { { start, te::TimeDuration::fromSeconds (sampleLength) }, {} }, false);
+            if (! isWanted)
+                continue;
+
+            const te::TimeRange time { tickToTime (edit, getStepTick (pattern, lane, step)),
+                                       te::TimeDuration::fromSeconds (length) };
 
             if (clip == nullptr)
             {
-                ++numFailed;
-                continue;
+                clip = tracks[lane]->insertWaveClip (juce::String (info.name) + " " + juce::String (step + 1),
+                                                     file, { time, {} }, false);
+
+                if (clip == nullptr)
+                {
+                    unreadableSamples.addIfNotAlreadyThere (file.getFileName());
+                    continue;
+                }
+
+                clip->setUsesProxy (false);
+            }
+            else if (clip->getPosition().time != time)
+            {
+                clip->setPosition ({ time, {} });
             }
 
-            clip->state.setProperty (generatedClipProperty, true, nullptr);
-            clip->setUsesProxy (false);
             clip->setGainDB (juce::Decibels::gainToDecibels (static_cast<float> (s.velocity) / 127.0f));
-            ++numClips;
         }
     }
 
-    if (! anySample)
-        return { "No sample loaded. Load a WAV file for at least one lane.", true };
+    // Builds the playback graph and opens the samples now. Otherwise that would happen
+    // when Play is pressed, and the first hit would be cut short. Does nothing in an
+    // Edit made for rendering.
+    transport.ensureContextAllocated();
 
-    if (numActive == 0)
-        return { "No active steps in the pattern.", true };
-
-    if (numFailed > 0)
-        return { "Could not create " + juce::String (numFailed) + " clip(s). Check the sample files.", true };
-
-    if (numClips == 0)
-        return { "No sample loaded for: " + lanesWithoutSample.joinIntoString (", "), true };
-
-    auto message = "Applied " + juce::String (numClips) + " clip(s).";
+    if (! unreadableSamples.isEmpty())
+        return { "Cannot read: " + unreadableSamples.joinIntoString (", "), true };
 
     if (! lanesWithoutSample.isEmpty())
-        message << " No sample for: " << lanesWithoutSample.joinIntoString (", ");
+        return { "Load a sample to hear: " + lanesWithoutSample.joinIntoString (", "), false };
 
-    return { message, false };
+    return {};
 }

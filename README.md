@@ -32,12 +32,11 @@ Implemented in Milestone 2:
 - Play/Stop transport
 - Looping playback
 - Duplicate clip prevention
-- Tempo-aware pattern reapplication
+- Edits, samples and tempo changes heard at once, including during playback
 
 ### M2 Known Limitations
 
 - Saved beats refer to sample files on disk and do not contain them.
-- Pattern edits require applying the pattern to the Edit.
 - Negative offsets before time zero are clamped.
 - Sample tails are not yet choked.
 - No dedicated headroom or master limiter control exists yet.

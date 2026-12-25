@@ -43,4 +43,65 @@ namespace TestHelpers
         tracktion::Engine engine { "AIDrivenDAWTests", nullptr, std::make_unique<NoDeviceBehaviour>() };
         std::unique_ptr<tracktion::Edit> edit { tracktion::Edit::createSingleTrackEdit (engine) };
     };
+
+    /** Plays an Edit through the engine's real playback graph, faster than real time. */
+    class OfflineDevice
+    {
+    public:
+        static constexpr double sampleRate = 48000.0;
+        static constexpr int blockSize = 480;
+
+        explicit OfflineDevice (tracktion::Engine& engine)
+            : manager (engine.getDeviceManager()), device (manager.getHostedAudioDeviceInterface())
+        {
+            tracktion::HostedAudioDeviceInterface::Parameters parameters;
+            parameters.sampleRate = sampleRate;
+            parameters.blockSize = blockSize;
+            parameters.inputChannels = 0;
+            manager.setCpuLimitBeforeMuting (1000.0);
+            device.initialise (parameters);
+            device.prepareToPlay (sampleRate, blockSize);
+            manager.dispatchPendingUpdates();
+        }
+
+        ~OfflineDevice()
+        {
+            manager.deviceManager.closeAudioDevice();
+            manager.removeHostedAudioDeviceInterface();
+        }
+
+        /** Returns the left channel. The message loop runs between blocks, as it does in the app. */
+        std::vector<float> play (double seconds)
+        {
+            std::vector<float> result;
+
+            for (int block = juce::roundToInt (seconds * sampleRate / blockSize); --block >= 0;)
+            {
+                juce::AudioBuffer<float> audio (2, blockSize);
+                juce::MidiBuffer midi;
+                audio.clear();
+                device.processBlock (audio, midi);
+                result.insert (result.end(), audio.getReadPointer (0), audio.getReadPointer (0) + blockSize);
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
+            }
+
+            return result;
+        }
+
+    private:
+        tracktion::DeviceManager& manager;
+        tracktion::HostedAudioDeviceInterface& device;
+    };
+
+    /** The indexes at which silence ends. */
+    inline std::vector<int> findHits (const std::vector<float>& audio)
+    {
+        std::vector<int> hits;
+
+        for (size_t i = 0; i < audio.size(); ++i)
+            if (std::abs (audio[i]) > 0.01f && (i == 0 || std::abs (audio[i - 1]) <= 0.01f))
+                hits.push_back (static_cast<int> (i));
+
+        return hits;
+    }
 }

@@ -26,19 +26,20 @@ public:
 
     juce::File getSample (int lane) const                 { return samples[static_cast<size_t> (lane)]; }
 
-    struct ApplyResult
+    struct UpdateResult
     {
-        juce::String message;
+        juce::String message;    // empty if there is nothing to report
         bool isError = false;
     };
 
-    /** Replaces the previously generated clips with clips for this pattern, and
-        loops the transport over one pattern length.
+    /** Makes the clips match the pattern, samples and tempo, and loops the transport
+        over one pattern length. Only clips that differ are touched, so this can be
+        called after every edit, including during playback.
     */
-    ApplyResult apply (const DrumPattern&);
+    UpdateResult update (const DrumPattern&);
 
-    /** Channel mixer controls, applied to the lane's Tracktion track. They stay
-        in place across apply().
+    /** Channel mixer controls, applied to the lane's Tracktion track. They take
+        effect at once and need no update().
     */
     void setLaneVolumeDb (int lane, float decibels);
     void setLanePan (int lane, float pan);              // -1 (left) to 1 (right)
@@ -46,17 +47,15 @@ public:
     void setLaneSoloed (int lane, bool soloed);
 
     /** The step a lane is on at the transport position, including swing and micro
-        offsets, or -1 before the first step. It follows the applied pattern, or
-        the given one if nothing has been applied. For display only.
+        offsets, or -1 before the first step. For display only.
     */
-    int getPlayingStep (const DrumPattern& current, int lane) const;
+    int getPlayingStep (const DrumPattern&, int lane) const;
 
 private:
     bool isReadable (const juce::File&) const;
-    void removeGeneratedClips();
     tracktion::AudioTrack* getTrack (int lane) const;
 
     tracktion::Edit& edit;
     std::array<juce::File, DrumPattern::numLanes> samples;
-    std::optional<DrumPattern> applied;
+    std::array<std::array<tracktion::WaveAudioClip::Ptr, DrumPattern::numSteps>, DrumPattern::numLanes> clips;
 };

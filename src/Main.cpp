@@ -102,10 +102,10 @@ namespace
             channelRack.selectLane (0);
 
             stepEditor.getStepColumn = [this] (int step) { return channelRack.getStepColumn (step); };
-            stepEditor.onChange = [this] { channelRack.refresh(); };
+            stepEditor.onChange = [this] { channelRack.refresh(); playbackIsStale = true; };
+            channelRack.onPatternChange = [this] { playbackIsStale = true; };
 
-            applyButton.onClick = [this] { applyPattern(); };
-            playButton.onClick = [this] { engineHost.startTransport(); };
+            playButton.onClick = [this] { updatePlayback(); engineHost.startTransport(); };
             stopButton.onClick = [this] { engineHost.stopTransport(); };
 
             titleLabel.setText ("AI DRIVEN DAW", juce::dontSendNotification);
@@ -121,10 +121,7 @@ namespace
             tempo.onValueChange = [this]
             {
                 engineHost.setTempoBpm (tempo.getValue());
-
-                // Clips are placed in seconds, so they have to follow the new tempo.
-                // The timer does it, which limits the rate while dragging.
-                tempoChanged = hasApplied;
+                playbackIsStale = true;   // clips are placed in seconds
             };
 
             nudgeDown.setTitle ("Decrease tempo");
@@ -140,7 +137,7 @@ namespace
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
                      &engineBadge, &channelRack, &splitter, &stepEditor, &dock, &statusLabel,
-                     &applyButton, &saveButton, &loadButton })   // last: they sit on the rack header
+                     &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
 
             splitter.setTitle ("Resize Channel Rack");
@@ -238,8 +235,6 @@ namespace
             saveButton.setBounds (actions.removeFromRight (96));
             actions.removeFromRight (M::gap);
             loadButton.setBounds (actions.removeFromRight (96));
-            actions.removeFromRight (M::sectionGap);
-            applyButton.setBounds (actions.removeFromRight (150));
         }
 
     private:
@@ -250,11 +245,8 @@ namespace
             if (edit == nullptr || playback == nullptr)
                 return;
 
-            if (tempoChanged)
-            {
-                tempoChanged = false;
-                applyPattern();
-            }
+            if (playbackIsStale)
+                updatePlayback();
 
             const bool isPlaying = edit->getTransport().isPlaying();
             playButton.setToggleState (isPlaying, juce::dontSendNotification);
@@ -285,22 +277,33 @@ namespace
                              }
 
                              channelRack.setSample (lane, file);
-                             showStatus ("Loaded " + file.getFileName() + ". Apply the pattern to hear it.", false);
+                             showStatus ("Loaded " + file.getFileName(), false);
+                             playbackIsStale = true;
                          },
                          "*.wav");
         }
 
-        void applyPattern()
+        /** Makes playback match the pattern, samples and tempo now. */
+        void updatePlayback()
         {
-            if (playback == nullptr)
-            {
-                showStatus ("Tracktion Engine has no Edit.", true);
-                return;
-            }
+            playbackIsStale = false;
 
-            const auto result = playback->apply (pattern);
-            hasApplied = true;
-            showStatus (result.message, result.isError);
+            if (playback == nullptr)
+                return;
+
+            const auto result = playback->update (pattern);
+
+            // Reported once, not again for every edit that leaves it unresolved.
+            if (result.message != lastPlaybackMessage)
+            {
+                const bool isShowingLast = statusLabel.getText() == lastPlaybackMessage;
+                lastPlaybackMessage = result.message;
+
+                if (result.message.isNotEmpty())
+                    showStatus (result.message, result.isError);
+                else if (isShowingLast)
+                    showStatus ("Ready", false);
+            }
         }
 
         void chooseProjectFileToSave()
@@ -400,6 +403,7 @@ namespace
                     missing.add (channel.sample.getFileName());
             }
 
+            playbackIsStale = true;
             return missing;
         }
 
@@ -436,8 +440,8 @@ namespace
         EngineHost& engineHost;
         DrumPattern& pattern;
         std::unique_ptr<PatternPlayback> playback;
-        bool hasApplied = false, tempoChanged = false;
-        juce::TextButton applyButton { "Apply Pattern to Edit" };
+        bool playbackIsStale = true;        // the timer updates it, which limits the rate while dragging
+        juce::String lastPlaybackMessage;
         juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
         IconButton playButton { "Play", Studio::Icon::play }, stopButton { "Stop", Studio::Icon::stop };
