@@ -9,6 +9,8 @@ namespace
     constexpr int healthTimeoutMs = 3000;
     constexpr auto idleExitSeconds = "900";     // it is started again when it is needed
 
+    constexpr auto setupAdvice = "Install the app again. If you built it yourself, run setup.bat in the ai_backend folder.";
+
     juce::Result fail (const juce::String& message)    { return juce::Result::fail (message); }
 
     juce::var makeRequest (const juce::String& schema)
@@ -36,20 +38,23 @@ CoProducerClient::~CoProducerClient()
 
 juce::StringArray CoProducerClient::getDefaultLaunchCommand()
 {
+    // The first is made by setup.bat, and the second is part of the installed app.
    #if JUCE_WINDOWS
-    constexpr auto python = ".venv/Scripts/python.exe";
+    constexpr const char* pythons[] { ".venv/Scripts/python.exe", "python/python.exe" };
    #else
-    constexpr auto python = ".venv/bin/python";
+    constexpr const char* pythons[] { ".venv/bin/python", "python/bin/python" };
    #endif
 
-    // The program is in the build folder, somewhere below the repository.
+    // Installed, the service is next to the program. After a build, the program is somewhere below the repository.
     for (auto folder = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory();;
          folder = folder.getParentDirectory())
     {
         const auto backend = folder.getChildFile ("ai_backend");
 
-        if (backend.getChildFile ("__main__.py").existsAsFile() && backend.getChildFile (python).existsAsFile())
-            return { backend.getChildFile (python).getFullPathName(), backend.getFullPathName() };
+        if (backend.getChildFile ("__main__.py").existsAsFile())
+            for (const auto* python : pythons)
+                if (const auto file = backend.getChildFile (python); file.existsAsFile())
+                    return { file.getFullPathName(), backend.getFullPathName() };
 
         if (folder.isRoot())
             return {};
@@ -187,14 +192,14 @@ juce::Result CoProducerClient::makeSureServiceRuns()
         return juce::Result::ok();
 
     if (options.launchCommand.isEmpty())
-        return fail ("The co-producer is not set up yet. Run setup.bat in the ai_backend folder once.");
+        return fail (juce::String ("The co-producer is not set up yet. ") + setupAdvice);
 
     auto command = options.launchCommand;
     command.addArray ({ "--port", juce::String (options.port), "--idle-exit", idleExitSeconds });
     service = std::make_unique<juce::ChildProcess>();
 
     if (! service->start (command, 0))
-        return fail ("The co-producer could not be started. Run setup.bat in the ai_backend folder again.");
+        return fail (juce::String ("The co-producer could not be started. ") + setupAdvice);
 
     for (const auto start = juce::Time::getMillisecondCounter(); juce::Time::getMillisecondCounter() - start < startTimeoutMs;)
     {
@@ -205,7 +210,7 @@ juce::Result CoProducerClient::makeSureServiceRuns()
             return juce::Result::ok();
 
         if (! service->isRunning())
-            return fail ("The co-producer stopped while it was starting. Run setup.bat in the ai_backend folder again.");
+            return fail (juce::String ("The co-producer stopped while it was starting. ") + setupAdvice);
     }
 
     return fail ("The co-producer did not start in time. Try again.");

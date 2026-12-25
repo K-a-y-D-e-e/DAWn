@@ -6,7 +6,7 @@ It only listens on this computer, and only answers requests made by the app.
 
 ## Setup on Windows
 
-Install Python 3.11, then double-click `setup.bat` in this folder. Run it again after an update.
+The installed app already includes this service, and needs no setup. If you build the app yourself, install Python 3.11, then double-click `setup.bat` in this folder. Run it again after an update.
 
 The app starts the service when it is needed, and stops it when the app closes. To run it yourself instead:
 
@@ -86,7 +86,7 @@ No tool can promise that a short groove, bass line or melody does not resemble a
 
 The service finds the tempo, key, chords and typical drum bar of a WAV, MP3, FLAC or OGG file with librosa, on this computer. It does not transcribe melodies or bass lines, because those belong to whoever wrote the track. For the same reason, Basic Pitch is not used.
 
-Drums are found more reliably if the instruments are separated first. For that, install [Demucs](https://pypi.org/project/demucs/), which is a very large download. It is then used for every track, and needs minutes for each without a fast graphics card:
+Drums are found more reliably if the instruments are separated first. This is only possible in an app that you build yourself. For that, install [Demucs](https://pypi.org/project/demucs/), which is a very large download. It is then used for every track, and needs minutes for each without a fast graphics card:
 
 ```bat
 .venv\Scripts\pip install demucs

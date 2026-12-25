@@ -46,7 +46,7 @@ public:
     /** Reads an "ai-daw.analysis" document. All-or-nothing. */
     static juce::Result readAnalysis (const juce::var&, ReferenceAnalysis& destination);
 
-    /** The command that starts the service of this repository, if it has been set up. */
+    /** The command that starts the service of the installed app or of this repository, if there is one. */
     static juce::StringArray getDefaultLaunchCommand();
 
 private:
