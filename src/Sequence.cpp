@@ -59,10 +59,12 @@ namespace
 
         auto& notes = sequence.notes;
 
-        // By pitch first, so that notes that could overlap are neighbours.
+        // By pitch first, so that notes that could overlap are neighbours. The longest of the notes at one tick is kept.
         std::stable_sort (notes.begin(), notes.end(), [] (const auto& a, const auto& b)
         {
-            return a.note != b.note ? a.note < b.note : a.startTick < b.startTick;
+            if (a.note != b.note)            return a.note < b.note;
+            if (a.startTick != b.startTick)  return a.startTick < b.startTick;
+            return a.lengthTicks > b.lengthTicks;
         });
 
         notes.erase (std::unique (notes.begin(), notes.end(), [] (const auto& a, const auto& b)
