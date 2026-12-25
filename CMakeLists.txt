@@ -72,12 +72,15 @@ juce_generate_juce_header(AIDrivenDAWTests)
 target_sources(AIDrivenDAWTests PRIVATE
     tests/TestMain.cpp
     tests/ExportTests.cpp
+    tests/PianoRollTests.cpp
     tests/PlaybackTests.cpp
     tests/ProjectSerializerTests.cpp
     src/PatternSerializer.cpp
     src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
-    src/BeatExporter.cpp)
+    src/BeatExporter.cpp
+    src/PianoRollComponent.cpp
+    src/StudioLookAndFeel.cpp)
 
 target_include_directories(AIDrivenDAWTests PRIVATE src)
 

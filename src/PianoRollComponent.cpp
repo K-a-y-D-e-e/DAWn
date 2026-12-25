@@ -127,7 +127,8 @@ public:
         else
         {
             MelodyNote note;
-            note.startTick = snapDown (owner.xToTick (e.position.x), owner.getSnapTicks());
+            note.startTick = juce::jmin (snapDown (owner.xToTick (e.position.x), owner.getSnapTicks()),
+                                         juce::jmax (0, owner.getLoopTicks() - minimumLength));
             note.lengthTicks = juce::jmin (lastLength, owner.getLoopTicks() - note.startTick);
             note.note = yToNote (e.y);
             notes.push_back (note);
