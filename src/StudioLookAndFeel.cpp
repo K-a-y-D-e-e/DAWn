@@ -214,6 +214,25 @@ void StudioLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w
                                           float position, float minPosition, float maxPosition,
                                           juce::Slider::SliderStyle style, juce::Slider& slider)
 {
+    if (style == juce::Slider::LinearVertical)
+    {
+        // A mixer fader: a slot with a mark at 0 dB, and a cap.
+        const auto slot = juce::Rectangle<int> (x, y, width, height).toFloat().withSizeKeepingCentre (4.0f, static_cast<float> (height));
+        g.setColour (C::canvas);
+        g.fillRoundedRectangle (slot, 2.0f);
+
+        g.setColour (C::textMuted.withAlpha (0.6f));
+        g.fillRect (juce::Rectangle<float> (static_cast<float> (width) - 8.0f, 1.0f)
+                        .withCentre ({ slot.getCentreX(), slider.getPositionOfValue (0.0) }));
+
+        const auto cap = juce::Rectangle<float> (juce::jmin (26.0f, static_cast<float> (width)), 14.0f)
+                             .withCentre ({ slot.getCentreX(), position });
+        Studio::drawSurface (g, cap, slider.isMouseOverOrDragging() ? C::padBeatA.brighter (0.25f) : C::padBeatA, 2.0f);
+        g.setColour (slider.hasKeyboardFocus (true) ? C::text : C::accent);
+        g.fillRect (cap.withSizeKeepingCentre (cap.getWidth() - 6.0f, 2.0f));
+        return;
+    }
+
     if (! slider.isBar())
     {
         LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, position, minPosition, maxPosition, style, slider);

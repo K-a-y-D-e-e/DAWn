@@ -74,7 +74,10 @@ struct BeatProject
                 --clip.pattern;
     }
 
+    static constexpr double defaultMasterVolumeDb = -3.0;    // leaves some headroom
+
     double tempoBpm = 120.0;
+    double masterVolumeDb = defaultMasterVolumeDb;
     std::vector<BeatPattern> patterns { BeatPattern() };    // never empty
     std::vector<PlaylistClip> playlist;
     std::array<ChannelSettings, numChannels> channels;

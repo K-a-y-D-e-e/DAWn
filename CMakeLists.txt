@@ -42,6 +42,7 @@ target_sources(AIDrivenDAW PRIVATE
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp
     src/PlaylistComponent.cpp
+    src/MixerComponent.cpp
     src/StudioLookAndFeel.cpp)
 
 target_compile_definitions(AIDrivenDAW PRIVATE
@@ -74,6 +75,7 @@ juce_generate_juce_header(AIDrivenDAWTests)
 target_sources(AIDrivenDAWTests PRIVATE
     tests/TestMain.cpp
     tests/ExportTests.cpp
+    tests/MixerTests.cpp
     tests/PianoRollTests.cpp
     tests/PlaylistTests.cpp
     tests/PlaybackTests.cpp
@@ -85,6 +87,7 @@ target_sources(AIDrivenDAWTests PRIVATE
     src/BeatExporter.cpp
     src/PianoRollComponent.cpp
     src/PlaylistComponent.cpp
+    src/MixerComponent.cpp
     src/StudioLookAndFeel.cpp)
 
 target_include_directories(AIDrivenDAWTests PRIVATE src)

@@ -41,9 +41,10 @@ Implemented from Milestone 3:
 - Play and export either the selected pattern or the whole song
 - Loops of 1 to 8 bars, with the drum pattern repeating under the melody
 - A built-in sine bass, or any WAV played at the pitch of each note
+- Mixer with a fader, pan, mute, solo and stereo peak meter for each channel, and a master fader and meter
 - 24-bit stereo WAV export at 44.1, 48 or 96 kHz, with optional stems for each channel
 
-An export matches what is heard, including the 3 dB that Tracktion's default master volume takes off. The status bar says if a file clips. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
+An export matches what is heard, including the master volume, which starts at -3 dB. The status bar says if a file clips. In an export, tails carry over from one repeat to the next, while looped playback cuts them at the end of the pattern.
 
 ### Known Limitations
 
@@ -52,7 +53,7 @@ An export matches what is heard, including the 3 dB that Tracktion's default mas
 - Saved beats refer to sample files on disk and do not contain them.
 - Negative offsets before time zero are clamped.
 - Sample tails are not yet choked.
-- No dedicated headroom or master limiter control exists yet.
+- There is no master limiter yet.
 - The UI is functional but still requires a professional DAW visual redesign.
 
 Current stable branch: `main`
@@ -71,7 +72,7 @@ In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`)
 
 ## Planned Features
 
-- Mixer and routing
+- Mixer routing: sends and groups
 - VST3 instrument and effect hosting
 - Local Python AI Beat Co-Producer
 - Text-to-Beat generation
@@ -90,7 +91,7 @@ Responsibilities:
 - Audio playback and scheduling
 - MIDI editing and playback
 - Sample playback
-- Mixer and routing
+- Mixer routing: sends and groups
 - VST3 hosting
 - WAV and stem rendering
 - Local communication with the Python backend

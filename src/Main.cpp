@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "ChannelRackComponent.h"
 #include "ExportOptionsComponent.h"
+#include "MixerComponent.h"
 #include "PianoRollComponent.h"
 #include "PlaylistComponent.h"
 #include "StepEditorComponent.h"
@@ -99,10 +100,14 @@ namespace
                 playback = std::make_unique<PatternPlayback> (*edit);
 
             channelRack.onLoadSample = [this] (int lane) { chooseSample (lane); };
-            channelRack.onVolumeChange = [this] (int lane, double db) { if (playback) playback->setVolumeDb (lane, (float) db); };
-            channelRack.onPanChange = [this] (int lane, double pan) { if (playback) playback->setPan (lane, (float) pan); };
-            channelRack.onMuteChange = [this] (int lane, bool on) { if (playback) playback->setMuted (lane, on); };
-            channelRack.onSoloChange = [this] (int lane, bool on) { if (playback) playback->setSoloed (lane, on); };
+            channelRack.onChannelChange = [this] (int channel, const MixerControls& controls) { mixerChanged (channel, controls); };
+            mixer.onChannelChange = [this] (int channel, const MixerControls& controls) { mixerChanged (channel, controls); };
+            mixer.onMasterVolumeChange = [this] (double db)
+            {
+                project.masterVolumeDb = db;
+                applyMasterVolume();
+            };
+            applyMasterVolume();
 
             channelRack.onLaneSelected = [this] (int lane) { stepEditor.setLane (lane); };
             channelRack.selectLane (0);
@@ -164,6 +169,7 @@ namespace
 
             setUpChoice (pianoRollButton, 2, "Edit the steps and notes of the selected pattern", [this] { showView (View::pianoRoll); });
             setUpChoice (playlistButton, 2, "Arrange patterns into a song", [this] { showView (View::playlist); });
+            setUpChoice (mixerButton, 2, "Volumes, panning and levels", [this] { showView (View::mixer); });
 
             patternSelector.setEditableText (true);
             patternSelector.setTitle ("Pattern");
@@ -182,13 +188,14 @@ namespace
 
             for (auto* child : std::initializer_list<juce::Component*> {
                      &titleLabel, &projectLabel, &playButton, &stopButton, &nudgeDown, &tempo, &nudgeUp,
-                     &patternModeButton, &songModeButton, &pianoRollButton, &playlistButton,
+                     &patternModeButton, &songModeButton, &pianoRollButton, &playlistButton, &mixerButton,
                      &engineBadge, &channelRack, &splitter, &stepEditor, &pianoRoll, &statusLabel,
                      &patternSelector, &addPatternButton, &copyPatternButton, &deletePatternButton,
                      &exportButton, &saveButton, &loadButton })   // last: they sit on the rack header
                 addAndMakeVisible (child);
 
             addChildComponent (playlist);
+            addChildComponent (mixer);
             showView (View::pianoRoll);
             showPattern (0);
 
@@ -196,7 +203,7 @@ namespace
 
             showStatus (playback != nullptr ? "Ready" : "Tracktion Engine has no Edit.", playback == nullptr);
 
-            // Workspace: Channel Rack, splitter, then either the step editor and piano roll or the playlist.
+            // Workspace: Channel Rack, splitter, then the step editor and piano roll, the playlist or the mixer.
             namespace M = Studio::Metrics;
             workspace.setItemLayout (0, ChannelRackComponent::getHeightForLaneHeight (M::laneMinHeight),
                                         ChannelRackComponent::getHeightForLaneHeight (M::laneMaxHeight),
@@ -280,6 +287,8 @@ namespace
             pianoRollButton.setBounds (centred (80));
             header.removeFromLeft (2);
             playlistButton.setBounds (centred (80));
+            header.removeFromLeft (2);
+            mixerButton.setBounds (centred (80));
 
             // Only the light of the badge fits in a narrow window.
             const int badgeWidth = getWidth() >= 1100 ? 132 : 28;
@@ -293,6 +302,7 @@ namespace
 
             area.setTop (splitter.getBottom());
             playlist.setBounds (area);
+            mixer.setBounds (area);
             stepEditor.setBounds (area.removeFromTop (StepEditorComponent::preferredHeight));   // follows the pad columns
             pianoRoll.setBounds (area);
 
@@ -339,10 +349,15 @@ namespace
 
             pianoRoll.setPlayheadTick (patternTick);
             playlist.setPlayheadTick (songMode ? tick : -1);
+
+            for (int channel = 0; channel < BeatProject::numChannels; ++channel)
+                mixer.setChannelLevel (channel, playback->getChannelLevel (channel));
+
+            mixer.setMasterLevel (playback->getMasterLevel());
         }
 
         //==============================================================================
-        enum class View { pianoRoll, playlist };
+        enum class View { pianoRoll, playlist, mixer };
 
         BeatPattern& getPattern()                 { return project.patterns[static_cast<size_t> (currentPattern)]; }
 
@@ -392,10 +407,11 @@ namespace
 
         void showView (View view)
         {
-            (view == View::playlist ? playlistButton : pianoRollButton).setToggleState (true, juce::dontSendNotification);
+            (view == View::pianoRoll ? pianoRollButton : view == View::playlist ? playlistButton : mixerButton).setToggleState (true, juce::dontSendNotification);
             stepEditor.setVisible (view == View::pianoRoll);
             pianoRoll.setVisible (view == View::pianoRoll);
             playlist.setVisible (view == View::playlist);
+            mixer.setVisible (view == View::mixer);
         }
 
         /** Selects the pattern to edit. Call it after every change to the list of patterns,
@@ -475,6 +491,37 @@ namespace
         }
 
         //==============================================================================
+        /** Follows a change made with either set of controls. */
+        void mixerChanged (int channel, const MixerControls& controls)
+        {
+            controls.writeTo (project.channels[static_cast<size_t> (channel)]);
+            applyMixer (channel);
+        }
+
+        /** Makes the engine and both sets of controls match the project. */
+        void applyMixer (int channel)
+        {
+            const auto& settings = project.channels[static_cast<size_t> (channel)];
+            channelRack.setMixer (channel, settings);
+            mixer.setChannel (channel, settings);
+
+            if (playback != nullptr)
+            {
+                playback->setVolumeDb (channel, static_cast<float> (settings.volumeDb));
+                playback->setPan (channel, static_cast<float> (settings.pan));
+                playback->setMuted (channel, settings.muted);
+                playback->setSoloed (channel, settings.soloed);
+            }
+        }
+
+        void applyMasterVolume()
+        {
+            mixer.setMasterVolumeDb (project.masterVolumeDb);
+
+            if (playback != nullptr)
+                playback->setMasterVolumeDb (static_cast<float> (project.masterVolumeDb));
+        }
+
         void chooseSample (int lane)
         {
             openChooser ("Load " + juce::String (BeatProject::getChannelName (lane)) + " Sample",
@@ -496,6 +543,7 @@ namespace
                                  return;
                              }
 
+                             project.channels[static_cast<size_t> (lane)].sample = file;
                              channelRack.setSample (lane, file);
                              showStatus ("Loaded " + file.getFileName(), false);
                              playbackIsStale = true;
@@ -589,10 +637,6 @@ namespace
         {
             auto result = project;
             result.tempoBpm = tempo.getValue();
-
-            for (int lane = 0; lane < BeatProject::numChannels; ++lane)
-                result.channels[static_cast<size_t> (lane)] = channelRack.getSettings (lane);
-
             return result;
         }
 
@@ -608,6 +652,7 @@ namespace
             playlist.setStartBar (0);
             setSongMode (! project.playlist.empty());
             tempo.setValue (project.tempoBpm);
+            applyMasterVolume();
 
             for (int lane = 0; lane < BeatProject::numChannels; ++lane)
             {
@@ -615,7 +660,7 @@ namespace
                 const bool isReadable = playback != nullptr ? playback->restoreSample (lane, channel.sample)
                                                             : channel.sample == juce::File() || channel.sample.existsAsFile();
 
-                channelRack.setMixer (lane, channel);
+                applyMixer (lane);
                 channelRack.setSample (lane, channel.sample, ! isReadable);
 
                 if (! isReadable)
@@ -758,7 +803,7 @@ namespace
         }
 
         EngineHost& engineHost;
-        BeatProject project;                // its tempo and channels are only set in the copy from getProject()
+        BeatProject project;                // its tempo is only set in the copy from getProject()
         int currentPattern = 0;
         bool songMode = false;
         int sequenceLength = 0;             // of what plays now
@@ -769,7 +814,7 @@ namespace
         juce::TextButton exportButton { exportText };
         juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
         juce::TextButton patternModeButton { "Pattern" }, songModeButton { "Song" };
-        juce::TextButton pianoRollButton { "Piano Roll" }, playlistButton { "Playlist" };
+        juce::TextButton pianoRollButton { "Piano Roll" }, playlistButton { "Playlist" }, mixerButton { "Mixer" };
         juce::ComboBox patternSelector;
         juce::TextButton addPatternButton { "+" }, copyPatternButton { "Copy" }, deletePatternButton { "Delete" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
@@ -786,6 +831,7 @@ namespace
         StepEditorComponent stepEditor;
         PianoRollComponent pianoRoll;
         PlaylistComponent playlist;
+        MixerComponent mixer;
 
         BeatExporter exporter;
         ExportOptions exportOptions;
