@@ -3,7 +3,7 @@
 #include "DockPlaceholder.h"
 #include "StudioLookAndFeel.h"
 #include "TransportControls.h"
-#include "PatternSerializer.h"
+#include "ProjectSerializer.h"
 #include "PatternPlayback.h"
 
 namespace te = tracktion;
@@ -107,7 +107,9 @@ namespace
             projectLabel.setFont (Studio::Fonts::small());
             projectLabel.setColour (juce::Label::textColourId, Studio::Colours::textMuted);
 
-            tempo.setRange (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, 1.0);
+            static_assert (juce::exactlyEqual (BeatProject::minTempoBpm, te::TempoSetting::minBPM)
+                             && juce::exactlyEqual (BeatProject::maxTempoBpm, te::TempoSetting::maxBPM));
+            tempo.setRange (BeatProject::minTempoBpm, BeatProject::maxTempoBpm, 1.0);
             tempo.setValue (host.getTempoBpm(), juce::dontSendNotification);
             tempo.onValueChange = [this]
             {
@@ -146,8 +148,8 @@ namespace
             workspace.setItemLayout (1, M::splitterHeight, M::splitterHeight, M::splitterHeight);
             workspace.setItemLayout (2, 110, -1.0, -1.0);
 
-            saveButton.onClick = [this] { choosePatternFileToSave(); };
-            loadButton.onClick = [this] { choosePatternFileToLoad(); };
+            saveButton.onClick = [this] { chooseProjectFileToSave(); };
+            loadButton.onClick = [this] { chooseProjectFileToOpen(); };
 
             setSize (1200, 660);
             startTimerHz (30);   // reflects the transport in the UI; schedules no audio
@@ -290,9 +292,9 @@ namespace
             showStatus (result.message, result.isError);
         }
 
-        void choosePatternFileToSave()
+        void chooseProjectFileToSave()
         {
-            openChooser ("Save Pattern",
+            openChooser ("Save Beat",
                          juce::FileBrowserComponent::saveMode
                              | juce::FileBrowserComponent::canSelectFiles
                              | juce::FileBrowserComponent::warnAboutOverwriting,
@@ -310,29 +312,89 @@ namespace
                                  }
                              }
 
-                             const auto result = PatternSerializer::saveToFile (pattern, file);
+                             const auto result = ProjectSerializer::saveToFile (getProject(), file);
+
+                             if (result.wasOk())
+                                 showProjectName (file);
+
                              showStatus (result.wasOk() ? "Saved " + file.getFileName()
                                                         : "Save failed: " + result.getErrorMessage(),
                                          result.failed());
                          });
         }
 
-        void choosePatternFileToLoad()
+        void chooseProjectFileToOpen()
         {
-            openChooser ("Load Pattern",
+            openChooser ("Open Beat",
                          juce::FileBrowserComponent::openMode
                              | juce::FileBrowserComponent::canSelectFiles,
                          [this] (const juce::File& file)
                          {
-                             const auto result = PatternSerializer::loadFromFile (file, pattern);
+                             auto project = getProject();   // what an older, pattern-only file leaves unchanged
+                             const auto result = ProjectSerializer::loadFromFile (file, project);
 
-                             if (result.wasOk())
-                                 channelRack.refresh();
+                             if (result.failed())
+                             {
+                                 showStatus ("Open failed: " + result.getErrorMessage(), true);
+                                 return;
+                             }
 
-                             showStatus (result.wasOk() ? "Loaded " + file.getFileName()
-                                                        : "Load failed: " + result.getErrorMessage(),
-                                         result.failed());
+                             const auto missing = setProject (project);
+                             showProjectName (file);
+
+                             showStatus (missing.isEmpty() ? "Opened " + file.getFileName()
+                                                           : "Opened " + file.getFileName() + ". Missing samples: "
+                                                                 + missing.joinIntoString (", "),
+                                         ! missing.isEmpty());
                          });
+        }
+
+        BeatProject getProject() const
+        {
+            BeatProject project;
+            project.tempoBpm = tempo.getValue();
+            project.pattern = pattern;
+
+            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            {
+                auto& channel = project.channels[static_cast<size_t> (lane)];
+                channel = channelRack.getMixer (lane);
+
+                if (playback != nullptr)
+                    channel.sample = playback->getSample (lane);
+            }
+
+            return project;
+        }
+
+        /** Returns the names of the samples that could not be read. */
+        juce::StringArray setProject (const BeatProject& project)
+        {
+            juce::StringArray missing;
+
+            pattern = project.pattern;
+            channelRack.refresh();
+            tempo.setValue (project.tempoBpm);
+
+            for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
+            {
+                const auto& channel = project.channels[static_cast<size_t> (lane)];
+                const bool isReadable = playback == nullptr || playback->restoreSample (lane, channel.sample);
+
+                channelRack.setMixer (lane, channel);
+                channelRack.setSample (lane, channel.sample, ! isReadable);
+
+                if (! isReadable)
+                    missing.add (channel.sample.getFileName());
+            }
+
+            return missing;
+        }
+
+        void showProjectName (const juce::File& file)
+        {
+            projectLabel.setText (file.getFileNameWithoutExtension(), juce::dontSendNotification);
+            projectLabel.setTooltip (file.getFullPathName());
         }
 
         void openChooser (const juce::String& title, int browserFlags,
@@ -364,7 +426,7 @@ namespace
         std::unique_ptr<PatternPlayback> playback;
         bool hasApplied = false, tempoChanged = false;
         juce::TextButton applyButton { "Apply Pattern to Edit" };
-        juce::TextButton saveButton { "Save Pattern" }, loadButton { "Load Pattern" };
+        juce::TextButton saveButton { "Save Beat" }, loadButton { "Open Beat" };
         juce::TextButton nudgeDown { "-" }, nudgeUp { "+" };
         IconButton playButton { "Play", Studio::Icon::play }, stopButton { "Stop", Studio::Icon::stop };
         BpmReadout tempo;

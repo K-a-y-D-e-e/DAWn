@@ -36,6 +36,7 @@ juce_generate_juce_header(AIDrivenDAW)
 target_sources(AIDrivenDAW PRIVATE
     src/Main.cpp
     src/PatternSerializer.cpp
+    src/ProjectSerializer.cpp
     src/PatternPlayback.cpp
     src/StudioLookAndFeel.cpp)
 
@@ -57,3 +58,50 @@ target_link_libraries(AIDrivenDAW
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# Tests: cmake --build build --config Release --target AIDrivenDAWTests, then run ctest.
+juce_add_console_app(AIDrivenDAWTests
+    NEEDS_CURL FALSE
+    NEEDS_WEB_BROWSER FALSE)
+set_target_properties(AIDrivenDAWTests PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+juce_generate_juce_header(AIDrivenDAWTests)
+
+target_sources(AIDrivenDAWTests PRIVATE
+    tests/TestMain.cpp
+    tests/PlaybackTests.cpp
+    tests/ProjectSerializerTests.cpp
+    src/PatternSerializer.cpp
+    src/ProjectSerializer.cpp
+    src/PatternPlayback.cpp)
+
+target_include_directories(AIDrivenDAWTests PRIVATE src)
+
+target_compile_definitions(AIDrivenDAWTests PRIVATE
+    JUCE_UNIT_TESTS=0
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0)
+
+target_link_libraries(AIDrivenDAWTests
+    PRIVATE
+        tracktion::tracktion_core
+        tracktion::tracktion_engine
+        tracktion::tracktion_graph
+        juce::juce_audio_devices
+        juce::juce_audio_processors
+        juce::juce_audio_utils
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+enable_testing()
+add_test(NAME AIDrivenDAWTests COMMAND AIDrivenDAWTests)
+
+# The app targets Windows. Linux builds are for automated checks, and need libatomic.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(AIDrivenDAW PRIVATE atomic)
+    target_link_libraries(AIDrivenDAWTests PRIVATE atomic)
+endif()

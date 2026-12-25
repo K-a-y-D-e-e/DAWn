@@ -25,7 +25,7 @@ Implemented in Milestone 2:
 - Step enable/disable
 - Per-step velocity
 - Swing and micro-timing
-- JSON pattern save/load
+- JSON save/load of the whole beat: pattern, tempo, sample references and mixer settings
 - WAV sample loading
 - Tracktion Engine clip generation
 - Play/Stop transport
@@ -37,7 +37,7 @@ Velocity, swing and micro-timing are applied during playback and stored in patte
 
 ### M2 Known Limitations
 
-- Samples are not yet persisted in the JSON pattern file.
+- Saved beats refer to sample files on disk and do not contain them.
 - Pattern edits require applying the pattern to the Edit.
 - Negative offsets before time zero are clamped.
 - Sample tails are not yet choked.
@@ -57,8 +57,6 @@ codex/ui-foundation
 The next development phase is a professional DAW UI foundation, including reusable colors, typography, spacing, panels, transport controls, meters, and layout conventions. M3 audio features will be built on top of that foundation.
 
 In progress on `codex/ui-foundation`: a shared theme (`src/StudioLookAndFeel.h`), a transport header with a draggable BPM display, per-channel mute, solo, volume and pan, a playhead step highlight, and a resizable Channel Rack over a placeholder dock.
-
-Mixer settings are not yet saved with the pattern.
 
 ## Planned Features
 
@@ -168,6 +166,15 @@ If CMake requires an explicit Visual Studio generator, use the generator install
 ```powershell
 cmake -S . -B build -G "<installed Visual Studio generator>" -A x64
 cmake --build build --config Release --target AIDrivenDAW --parallel
+```
+
+## Tests
+
+The tests cover project files and playback, and open no audio device:
+
+```powershell
+cmake --build build --config Release --target AIDrivenDAWTests --parallel
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 ## Milestone Roadmap

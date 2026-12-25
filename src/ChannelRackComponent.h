@@ -1,7 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "DrumPattern.h"
+#include "BeatProject.h"
 #include "TransportControls.h"
 
 /** Channel strips and step pads for a DrumPattern.
@@ -12,8 +12,6 @@
 class ChannelRackComponent  : public juce::Component
 {
 public:
-    static constexpr double minVolumeDb = -60.0, maxVolumeDb = 6.0;
-
     explicit ChannelRackComponent (DrumPattern& patternToEdit)  : pattern (patternToEdit)
     {
         for (int lane = 0; lane < DrumPattern::numLanes; ++lane)
@@ -34,12 +32,36 @@ public:
     std::function<void (int lane, bool muted)> onMuteChange;
     std::function<void (int lane, bool soloed)> onSoloChange;
 
-    void setSample (int lane, const juce::File& file)
+    /** Shows a lane's sample, or "No sample" for an empty File. */
+    void setSample (int lane, const juce::File& file, bool isMissing = false)
     {
+        const bool isEmpty = file == juce::File();
         auto& label = strip (lane).sampleLabel;
-        label.setText (file.getFileName(), juce::dontSendNotification);
+        label.setText (isEmpty ? "No sample" : (isMissing ? "Missing: " : "") + file.getFileName(),
+                       juce::dontSendNotification);
         label.setTooltip (file.getFullPathName());
-        label.setColour (juce::Label::textColourId, Studio::Colours::text);
+        label.setColour (juce::Label::textColourId, isEmpty ? Studio::Colours::textMuted
+                                                            : (isMissing ? Studio::Colours::error : Studio::Colours::text));
+    }
+
+    /** Sets a lane's mixer controls and reports them through the callbacks. The sample is separate. */
+    void setMixer (int lane, const ChannelSettings& settings)
+    {
+        auto& s = strip (lane);
+        s.volume.setValue (settings.volumeDb, juce::sendNotificationSync);
+        s.pan.setValue (settings.pan, juce::sendNotificationSync);
+
+        s.mute.setToggleState (settings.muted, juce::dontSendNotification);
+        s.solo.setToggleState (settings.soloed, juce::dontSendNotification);
+        if (onMuteChange) onMuteChange (lane, settings.muted);
+        if (onSoloChange) onSoloChange (lane, settings.soloed);
+    }
+
+    /** A lane's mixer controls. The sample is left empty. */
+    ChannelSettings getMixer (int lane) const
+    {
+        const auto& s = strips[static_cast<size_t> (lane)];
+        return { {}, s.volume.getValue(), s.pan.getValue(), s.mute.getToggleState(), s.solo.getToggleState() };
     }
 
     /** Updates the pads after the pattern has been changed elsewhere. */
@@ -177,12 +199,11 @@ private:
         s.load->onClick = [this, lane] { if (onLoadSample) onLoadSample (lane); };
         addAndMakeVisible (*s.load);
 
-        s.sampleLabel.setText ("No sample", juce::dontSendNotification);
         s.sampleLabel.setFont (Studio::Fonts::small());
-        s.sampleLabel.setColour (juce::Label::textColourId, Studio::Colours::textMuted);
+        setSample (lane, {});
         addAndMakeVisible (s.sampleLabel);
 
-        setUpKnob (s.volume, "Volume " + laneName, minVolumeDb, maxVolumeDb, 0.1,
+        setUpKnob (s.volume, "Volume " + laneName, ChannelSettings::minVolumeDb, ChannelSettings::maxVolumeDb, 0.1,
                    [] (double db) { return juce::String (db, 1) + " dB"; });
         s.volume.setSkewFactorFromMidPoint (-12.0);
         s.volume.onValueChange = [this, lane] { updateKnobTooltip (strip (lane).volume);

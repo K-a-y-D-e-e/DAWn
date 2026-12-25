@@ -182,6 +182,40 @@ All musical positions use integer ticks. The default resolution is PPQ 960.
 }
 ```
 
+### Project File
+
+A saved beat is one JSON document. It embeds the step pattern unchanged, and adds the
+tempo and each channel's sample and mixer settings. The numbers below are examples.
+
+```json
+{
+  "schema": "ai-daw.project",
+  "version": 1,
+  "tempo_bpm": 143.0,
+  "channels": [
+    {
+      "id": "kick",
+      "sample": {
+        "path": "C:\\Beats\\samples\\kick.wav",
+        "relative_path": "samples/kick.wav"
+      },
+      "volume_db": -7.5,
+      "pan": -0.25,
+      "muted": false,
+      "soloed": false
+    }
+  ],
+  "pattern": { "schema": "ai-daw.step-pattern", "version": 1 }
+}
+```
+
+- `pattern` is a complete step-pattern document, shortened here.
+- `sample` is `null` for a channel without one. Samples are referenced, not copied.
+- `relative_path` is relative to the project file and is tried first, so a folder holding
+  the project and its samples can be moved. It is left out across different drives.
+- `tempo_bpm` is 20-300, `volume_db` is -60 to 6 and `pan` is -1 to 1.
+- A plain step-pattern file can also be opened. It replaces only the pattern.
+
 ## 5. Milestone Roadmap
 
 ### M1 — Compiling Window & Engine Shell

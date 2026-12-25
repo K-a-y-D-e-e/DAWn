@@ -20,6 +20,14 @@ namespace PatternSerializer
     juce::String toJson (const DrumPattern&);
     juce::Result fromJson (const juce::String&, DrumPattern& destination);
 
-    juce::Result saveToFile (const DrumPattern&, const juce::File&);
-    juce::Result loadFromFile (const juce::File&, DrumPattern& destination);
+    /** True if the document says it is a pattern. It may still be invalid. */
+    bool isPattern (const juce::var&);
+
+    /** The lane with this id, or -1. */
+    int findLane (const DrumPattern&, const juce::String& id);
+
+    // JSON and file helpers shared with ProjectSerializer.
+    juce::Result parseObject (const juce::String& text, juce::var& result);
+    juce::Result readText (const juce::File&, juce::String& result);
+    juce::Result writeText (const juce::String& text, const juce::File&);
 }

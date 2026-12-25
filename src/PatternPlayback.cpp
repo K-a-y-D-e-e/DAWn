@@ -104,13 +104,25 @@ juce::Result PatternPlayback::setSample (int lane, const juce::File& file)
     if (! file.hasFileExtension ("wav"))
         return juce::Result::fail ("Choose a .wav file.");
 
-    const te::AudioFile audio (edit.engine, file);
-
-    if (! file.existsAsFile() || ! audio.isValid() || audio.getLength() <= 0.0)
+    if (! isReadable (file))
         return juce::Result::fail (file.getFileName() + " is not a readable audio file.");
 
     samples[static_cast<size_t> (lane)] = file;
     return juce::Result::ok();
+}
+
+bool PatternPlayback::restoreSample (int lane, const juce::File& file)
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    samples[static_cast<size_t> (lane)] = file;
+    return file == juce::File() || isReadable (file);
+}
+
+bool PatternPlayback::isReadable (const juce::File& file) const
+{
+    const te::AudioFile audio (edit.engine, file);
+    return file.existsAsFile() && audio.isValid() && audio.getLength() > 0.0;
 }
 
 void PatternPlayback::removeGeneratedClips()
